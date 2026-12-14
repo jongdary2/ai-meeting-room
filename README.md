@@ -98,7 +98,7 @@ git push origin main:gh-pages
 
 | 공급자 | 중계 경로 | 결과 |
 |---|---|---|
-| Z.ai (GLM) | `/zai` | **정상 200** — 서버 `ZAI_API_KEY` 로 `glm-4.7-flash` 응답 |
+| Z.ai (GLM) | `/zai` | **정상** — 서버 `ZAI_API_KEY` 로 `glm-4.7-flash` **2811ms** 응답(진단), 실제 회의 1문장 **2438ms·132토큰** |
 | Google Gemini | `/gemini` | 도달 · 서버 키 없음(503) — 개인 키를 넣으면 그 키로 호출 |
 | Groq | `/groq` | 도달 · 서버 키 없음(503) |
 | OpenRouter | `/openrouter` | 도달 · 서버 키 없음(503) |
@@ -109,7 +109,7 @@ git push origin main:gh-pages
 → **CORS 차단 0건.** 프리플라이트가 필요한 곳도 중계기가 `204 + ACAO` 로 답하므로 브라우저는 요청을 그대로 보냅니다.
 → 서버 키가 없는 6곳은 "도달은 했고 키만 없다"는 상태로, `설정 → 2. 개인 키`에 넣으면 즉시 그 키로 호출됩니다.
 
-스크린샷: `preview/` 참고.
+스크린샷: `preview/10-실서비스-중계진단-7공급자-Zai정상.png` (진단 7곳) · `preview/11-실서비스-Zai-실응답-회의.png` (실제 Z.ai 회의 응답)
 
 ## 처음 한 번만 하는 설정 (2분)
 
