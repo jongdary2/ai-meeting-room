@@ -134,7 +134,7 @@ git push origin main:gh-pages
 
 - `/etc/ai-relay/relay.env` 에 `EXAONE_API_KEY`(금고 `LG_EXAONE_API_KEY`) · `GEMINI_API_KEY`(금고 `GEMINI_API_KEY`)를 추가했다(값은 SSH stdin으로만 전달, 백업 `relay.env.bak-*`). `/health` → `serverKeys: 7`, 7곳 모두 `true`.
 - 터널 밖 실호출: `/exaone/models` 200(`k-exaone`), `/exaone/chat/completions` 200, `/gemini/chat/completions`(`gemini-3.5-flash-lite`) 200.
-- **K-EXAONE은 사고를 끌 수 없는 추론형**(공식 문서)이고 `max_tokens`에 사고 토큰이 포함된다 → 앱 기본 700으로 보내면 **HTTP 200인데 본문이 빈 채** 돌아온다(실측: 사고만 2,200~2,500토큰). 그래서 엑사원만 `reasoning_effort:"low"` + `max_tokens` 하한 4,500 + 타임아웃 100초로 보내고, 그래도 본문이 비면 한도를 두 배로 늘려 1회 재시도한다. `enable_thinking`은 400으로 거부된다.
+- **K-EXAONE은 사고를 끌 수 없는 추론형**(공식 문서)이고 `max_tokens`에 사고 토큰이 포함된다 → 앱 기본 700으로 보내면 **HTTP 200인데 본문이 빈 채** 돌아온다(실측: 사고만 2,200~2,500토큰). 그래서 엑사원만 `reasoning_effort:"low"` + `max_tokens` 하한 4,500 + 타임아웃 85초(중계기 업스트림 90초보다 짧게)로 보내고, 그래도 본문이 비면 한도를 두 배로 늘려 1회 재시도한다. `enable_thinking`은 400으로 거부된다.
 - **회의 요약 담당 자동 대체**: 기본 요약 담당(제미나이)에 키가 없으면 요약이 늘 '키 없음'으로 실패했다 → 키가 없는 경우 실제로 답한 참석자로 대체.
 - 실측(9명 회의): 제미나이·그록 2명·네모트론·뮤즈·엑사원·GLM 플래시 성공, 엑사원 30.5초·1,951토큰으로 정상 본문, 회의 요약은 `gemini-3.5-flash-lite` 7.8초에 성공. OpenRouter 무료 모델 2개는 429(일일 한도/혼잡).
 
