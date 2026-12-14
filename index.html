@@ -486,7 +486,10 @@ async function ask(){
   renderUsage();
   const okResults = results.filter(r=>r.ok);
   if(okResults.length >= 2){
-    const sumP = S.personas.find(p=>p.id === S.summary) || targets[0];
+    /* 요약 담당은 '실제로 호출 가능한' 참석자여야 한다 — 기본 요약 담당(제미나이)의 키가 없으면
+       요약이 늘 '키 없음'으로 실패하므로, 답변을 낸 참석자 중에서 고른다. */
+    const sumPick = S.personas.find(p=>p.id === S.summary);
+    const sumP = (sumPick && endpointFor(sumPick.provider)) ? sumPick : ((okResults[0] && okResults[0].p) || targets[0]);
     const sumCard = document.createElement("div");
     sumCard.className = "ans pending"; sumCard.style.gridColumn = "1 / -1";
     sumCard.innerHTML = `<div class="head">🧾 회의 요약 <span class="spin"></span></div><div class="meta"><span>${esc(sumP.name)}</span></div><div class="body" style="color:#8b949e">정리 중…</div>`;
