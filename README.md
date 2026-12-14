@@ -130,6 +130,14 @@ git push origin main:gh-pages
 
 스크린샷: `preview/14-실서비스-중계진단-5공급자-2026-12-15.png` (진단 7곳: 정상 4·혼잡 1·키 없음 2, CORS 차단 0) · `preview/15-실서비스-회의-7명-응답-2026-12-15.png` (실회의 7명 중 4명 성공)
 
+## 서버 키 7종 — LG K-EXAONE·Gemini 등록과 추론형 대응 (2026-12-15 05:0x KST, 배포 페이지 실측)
+
+- `/etc/ai-relay/relay.env` 에 `EXAONE_API_KEY`(금고 `LG_EXAONE_API_KEY`) · `GEMINI_API_KEY`(금고 `GEMINI_API_KEY`)를 추가했다(값은 SSH stdin으로만 전달, 백업 `relay.env.bak-*`). `/health` → `serverKeys: 7`, 7곳 모두 `true`.
+- 터널 밖 실호출: `/exaone/models` 200(`k-exaone`), `/exaone/chat/completions` 200, `/gemini/chat/completions`(`gemini-3.5-flash-lite`) 200.
+- **K-EXAONE은 사고를 끌 수 없는 추론형**(공식 문서)이고 `max_tokens`에 사고 토큰이 포함된다 → 앱 기본 700으로 보내면 **HTTP 200인데 본문이 빈 채** 돌아온다(실측: 사고만 2,200~2,500토큰). 그래서 엑사원만 `reasoning_effort:"low"` + `max_tokens` 하한 4,500 + 타임아웃 100초로 보내고, 그래도 본문이 비면 한도를 두 배로 늘려 1회 재시도한다. `enable_thinking`은 400으로 거부된다.
+- **회의 요약 담당 자동 대체**: 기본 요약 담당(제미나이)에 키가 없으면 요약이 늘 '키 없음'으로 실패했다 → 키가 없는 경우 실제로 답한 참석자로 대체.
+- 실측(9명 회의): 제미나이·그록 2명·네모트론·뮤즈·엑사원·GLM 플래시 성공, 엑사원 30.5초·1,951토큰으로 정상 본문, 회의 요약은 `gemini-3.5-flash-lite` 7.8초에 성공. OpenRouter 무료 모델 2개는 429(일일 한도/혼잡).
+
 ## 참석자 모델 선택 — 드롭다운 개선 (2026-12-15 03:1x KST, 배포 페이지에서 실측)
 
 기존의 `<input list="dl-…">` + datalist 조합을 **`<select>` 드롭다운 한 줄**로 바꿨습니다.
@@ -231,4 +239,4 @@ sudo nano /etc/ai-relay/relay.env          # ZAI/GEMINI/GROQ/OPENROUTER/NVIDIA/H
 - 중계 토큰을 가진 사람은 서버 키로 호출할 수 있습니다. 토큰은 금고에 두고 공개하지 마세요.
 - 개인 키를 설정에 넣으면 그 브라우저(localStorage)에 남습니다. 공용 PC에서는 `전체 초기화`.
 - 무료 한도는 공급자 정책이라 예고 없이 바뀝니다. 429가 나면 잠시 뒤 다시 보내거나 참석자를 줄이세요.
-- 응답이 길면 `max_tokens 700`에서 잘립니다.
+- 응답이 길면 `max_tokens 700`에서 잘립니다(엑사원만 4,500으로 보냅니다).
