@@ -338,7 +338,7 @@ async function callModel(provider, model, system, user, opt={}){
     const t = DEMO_TEXT[Math.floor(Math.random()*DEMO_TEXT.length)];
     return { content: `(데모 응답 · ${model})\n` + t, ms: Math.round(400+Math.random()*900), usage:{prompt_tokens:120, completion_tokens:180} };
   }
-  const ep = endpointFor(provider);
+  const ep = opt.endpoint || endpointFor(provider);
   if(!ep) throw new Error("키 없음 — 중계 토큰을 넣거나 개인 키를 입력하세요");
   const timeoutMs = opt.timeoutMs || 60000;
   const headers = { "Content-Type":"application/json" };
@@ -627,7 +627,7 @@ async function runDiag(){
       continue;
     }
     try{
-      const r = await callModel(prov, rep[prov].model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 30000, tries: prov === "zai" ? 3 : 1 });
+      const r = await callModel(prov, rep[prov].model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 30000, tries: prov === "zai" ? 3 : 1, endpoint: ep });
       cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · ${esc(rep[prov].model)} · ${mode}`;
     }catch(e){
       const msg = esc(String(e.message || "")).slice(0,90);
