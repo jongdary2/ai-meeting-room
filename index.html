@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 회의실 · 무료 API 직결</title>
+<meta name="description" content="GitHub Pages에서 무료 AI API를 브라우저로 직접 불러 병렬 회의를 진행하는 경량 회의실">
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#161b22; --bg3:#1f2630; --line:#2a323d;
+    --fg:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",system-ui,sans-serif;
+    font-size:15px;line-height:1.55;}
+  body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:20;background:rgba(13,17,23,.94);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+  header h1{font-size:16px;margin:0;font-weight:700;letter-spacing:-.2px}
+  header .spacer{flex:1}
+  .iconbtn{background:var(--bg2);border:1px solid var(--line);color:var(--fg);border-radius:10px;
+    padding:8px 11px;font-size:13px;cursor:pointer}
+  .iconbtn:active{background:var(--bg3)}
+  .wrap{max-width:860px;margin:0 auto;padding:14px}
+  .hint{color:var(--dim);font-size:12.5px}
+  .card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:13px 14px;margin-bottom:10px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button.primary{background:var(--accent);color:#06121f;border:0;border-radius:11px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;min-width:66px}
+  button.ghost{background:var(--bg3);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 13px;font-size:13px;cursor:pointer}
+  input,select,textarea{background:#0b1017;border:1px solid var(--line);color:var(--fg);border-radius:10px;
+    padding:10px 12px;font-size:14px;font-family:inherit;width:100%}
+  input:focus,textarea:focus,select:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+  label{font-size:12.5px;color:var(--dim);display:block;margin:8px 0 4px}
+  /* 질문 */
+  .q{background:linear-gradient(180deg,#1b2532,#161b22);border:1px solid #24405f;border-radius:var(--radius);padding:12px 14px;margin-bottom:14px}
+  .q .who{font-size:12px;color:var(--accent);font-weight:700;margin-bottom:4px}
+  .q .txt{white-space:pre-wrap}
+  /* 답변 카드 */
+  .grid{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(min-width:720px){.grid{grid-template-columns:1fr 1fr}}
+  .ans{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:11px 13px;position:relative}
+  .ans.pending{border-color:#2d3b4d}
+  .ans.err{border-color:#5c2b2b;background:#1d1518}
+  .ans.ok{border-color:#25482f}
+  .ans .head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;margin-bottom:2px}
+  .ans .meta{font-size:11.5px;color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+  .ans .body{font-size:14px;white-space:pre-wrap;word-break:break-word}
+  .ans .body p{margin:0 0 8px}
+  .ans .body code{background:#0b1017;padding:1px 5px;border-radius:5px;font-size:12.5px}
+  .chip{font-size:10.5px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .chip.ok{color:var(--ok);border-color:#25482f;background:#0f2416}
+  .chip.bad{color:var(--bad);border-color:#5c2b2b;background:#241314}
+  .chip.warn{color:var(--warn);border-color:#4a3a12;background:#221c0c}
+  .spin{width:11px;height:11px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;
+    display:inline-block;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  /* 하단 입력 */
+  .composer{position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(13,17,23,.96);
+    border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));backdrop-filter:blur(8px)}
+  .composer .inner{max-width:860px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+  .composer textarea{resize:none;max-height:120px;min-height:44px;line-height:1.45}
+  .who-picker{display:flex;gap:6px;overflow-x:auto;padding-bottom:7px;scrollbar-width:none}
+  .who-picker::-webkit-scrollbar{display:none}
+  .who-picker button{white-space:nowrap;font-size:12px;padding:6px 10px;border-radius:999px;background:var(--bg2);
+    border:1px solid var(--line);color:var(--dim);cursor:pointer}
+  .who-picker button.on{background:#17324f;color:#cfe6ff;border-color:#2c5b8a}
+  /* 설정 화면 */
+  .sheet{position:fixed;inset:0;z-index:50;background:rgba(6,9,13,.72);display:none;overflow:auto}
+  .sheet.open{display:block}
+  .sheet .panel{max-width:720px;margin:20px auto 120px;background:var(--bg2);border:1px solid var(--line);
+    border-radius:18px;padding:16px}
+  .sheet h2{font-size:15px;margin:18px 0 8px;border-top:1px solid var(--line);padding-top:14px}
+  .sheet h2:first-of-type{border-top:0;padding-top:0;margin-top:6px}
+  .kv{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+  .persona{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;
+    background:var(--bg3);border-radius:11px;padding:8px 10px;margin-bottom:7px;font-size:13px}
+  .persona .em{font-size:17px}
+  .persona .nm{font-weight:600}
+  .persona .sub{font-size:11px;color:var(--dim)}
+  .toggle{width:42px;height:24px;border-radius:999px;background:#39404a;border:0;position:relative;cursor:pointer;flex:0 0 auto}
+  .toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#c9d1d9;transition:.16s}
+  .toggle.on{background:#1f6f3f}
+  .toggle.on::after{left:21px;background:#fff}
+  .warnbox{background:#221c0c;border:1px solid #4a3a12;color:#f0d68a;border-radius:11px;padding:10px 12px;font-size:12.5px;margin:8px 0}
+  .okbox{background:#0f2416;border:1px solid #25482f;color:#9fe3b3;border-radius:11px;padding:10px 12px;font-size:12.5px;margin:8px 0}
+  table.diag{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.diag td{border-top:1px solid var(--line);padding:7px 4px;vertical-align:top}
+  table.diag td:first-child{white-space:nowrap;color:var(--dim)}
+  .footer{color:var(--dim);font-size:11.5px;text-align:center;padding:18px 0 8px}
+  a{color:var(--accent)}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:110px;z-index:80;background:#1f2630;border:1px solid var(--line);
+    color:var(--fg);padding:9px 14px;border-radius:11px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧩 AI 회의실</h1>
+  <span class="chip" id="statChip">준비</span>
+  <span class="spacer"></span>
+  <button class="iconbtn" id="btnDiag">진단</button>
+  <button class="iconbtn" id="btnLog">회의록</button>
+  <button class="iconbtn" id="btnSet">설정</button>
+</header>
+
+<div class="wrap">
+  <div id="welcome" class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>무료 API만으로 여는 병렬 회의</strong>
+      <span class="hint" id="keyState"></span>
+    </div>
+    <p class="hint" style="margin:8px 0 0">
+      질문을 쓰면 켜 둔 AI들이 <b>동시에</b> 답합니다. 각 카드에 응답 시간·성공/실패·에러 원인이 그대로 보입니다.
+      열쇠(API 키)는 이 브라우저에만 저장되고 서버로 가지 않습니다.
+    </p>
+  </div>
+  <div id="thread"></div>
+  <div class="footer">AI 회의실 · 단일 HTML · 키는 localStorage에만 저장</div>
+</div>
+
+<div class="composer">
+  <div class="inner">
+    <div style="flex:1">
+      <div class="who-picker" id="whoPicker"></div>
+      <textarea id="q" rows="1" placeholder="회의 안건을 입력 (예: 이번 주 매출이 20% 빠졌다. 원인과 대응 3가지를 각도별로 봐줘)"></textarea>
+    </div>
+    <button class="primary" id="btnSend">전송</button>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div class="sheet" id="sheet">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0;border:0;padding:0">⚙️ 설정</h2>
+      <button class="ghost" id="btnClose">닫기</button>
+    </div>
+
+    <div class="warnbox">
+      공개 저장소 코드에는 <b>키를 절대 넣지 마세요.</b> 키는 이 브라우저(localStorage)에만 들어갑니다.
+      다른 기기로 옮길 때는 아래 <b>내보내기/가져오기</b>를 쓰세요.
+    </div>
+
+    <h2>1. 열쇠 (API 키)</h2>
+    <div id="provList"></div>
+
+    <h2>2. 중계 서버 (선택)</h2>
+    <p class="hint" style="margin:0 0 6px">브라우저에서 막히는 API(엔비디아·HASA·엑사원)는 중계 주소를 넣어야 호출됩니다. 없으면 해당 참석자는 건너뜁니다.</p>
+    <label>중계 주소</label><input id="relayUrl" placeholder="https://example.com (비우면 미사용)">
+    <label>중계 토큰</label><input id="relayToken" type="password" placeholder="비우면 미사용">
+
+    <h2>3. 회의 참석자</h2>
+    <div id="personaList"></div>
+    <div class="row" style="margin-top:8px">
+      <select id="sumPick" style="flex:1"></select>
+      <span class="hint">요약 담당</span>
+    </div>
+
+    <h2>4. 백업 · 복원</h2>
+    <div class="row">
+      <button class="ghost" id="btnExport">설정 내보내기 (JSON)</button>
+      <button class="ghost" id="btnImport">설정 가져오기</button>
+      <button class="ghost" id="btnWipe">전체 초기화</button>
+    </div>
+    <input type="file" id="fileIn" accept="application/json" style="display:none">
+    <div class="okbox" id="modeState">무료 모델 전용 · 오늘 호출 0회</div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="btnDemo">키 없이 화면 미리보기(데모)</button>
+    </div>
+  </div>
+</div>
+
+<!-- 진단 -->
+<div class="sheet" id="diagSheet">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0;border:0;padding:0">🩺 연결 진단</h2>
+      <button class="ghost" id="btnCloseDiag">닫기</button>
+    </div>
+    <p class="hint">참석자별로 아주 작은 요청(1토큰)을 보내 <b>도달/차단/키오류</b>를 구분합니다. 키가 없으면 가짜 키로 보내 도달 여부만 봅니다.</p>
+    <div class="row"><button class="primary" id="btnRunDiag">진단 실행</button></div>
+    <div style="margin-top:10px" id="diagOut"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   AI 회의실 — 단일 HTML, 빌드 없음, GitHub Pages 그대로 배포
+   키는 localStorage에만 저장. 코드에는 어떤 비밀도 없다.
+   ============================================================ */
+const LS_KEY = "aimr.v1";
+const DEMO = new URLSearchParams(location.search).has("demo");
+const DEMO_TEXT = [
+  "요약하면 이번 하락은 ① 신규 유입 감소 ② 객단가 하락 두 갈래로 보입니다.\n· 먼저 주간 유입수를 확인하세요.\n· 다음으로 상위 5개 상품의 판매량 변화를 보세요.\n· 재고가 묶인 품목은 할인보다 번들로 처리하는 편이 낫습니다.",
+  "저는 비판적으로 보겠습니다. 20% 하락이 실제 하락인지, 비교 기준(지난주·작년 동주)이 바뀐 건 아닌지 먼저 확인해야 합니다. 데이터 없이 대응부터 정하면 재고만 쌓입니다.",
+  "기술적으로는 3일이면 자동 집계를 붙일 수 있습니다: ① 판매 데이터를 시트로 매일 취합 ② 주간 비교식(전주·전월·작년 동주) ③ 하락 15% 초과 시 알림. 오늘은 ①번만 해도 절반입니다.",
+  "문장으로는 이렇게 쓰면 좋습니다 — \"이번 주 매출 -20%, 원인 두 가지로 좁혔습니다. 이번 주 안에 확인할 숫자는 세 개입니다.\"",
+];
+
+const PROVIDERS = {
+  gemini:     { label:"Google Gemini",  base:"https://generativelanguage.googleapis.com/v1beta/openai", direct:true,  home:"aistudio.google.com", note:"무료: 분당 15회·일 수백회 수준" },
+  groq:       { label:"Groq",           base:"https://api.groq.com/openai/v1",                        direct:true,  home:"console.groq.com",   note:"무료: 분당 10회·일 100회(모델별)" },
+  openrouter: { label:"OpenRouter",     base:"https://openrouter.ai/api/v1",                          direct:true,  home:"openrouter.ai",      note:"무료 모델은 :free 표기, 일 50회" },
+  zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          direct:true,  home:"z.ai",               note:"무료 한도는 계정 정책 따름" },
+  nvidia:     { label:"NVIDIA NIM",     base:"https://integrate.api.nvidia.com/v1",                   direct:false, home:"build.nvidia.com",   note:"브라우저 차단 → 중계 필요" },
+  hasa:       { label:"Open AI Service Hub", base:"https://open.hasa.re.kr/v1",                       direct:false, home:"open.hasa.re.kr",    note:"브라우저 차단 → 중계 필요" },
+  exaone:     { label:"LG K-EXAONE",    base:"https://api.exaone.ai/v1",                              direct:false, home:"docs.exaone.ai",     note:"브라우저 차단 → 중계 필요" }
+};
+
+/* 검증된 모델 id만 기본값으로 둔다 (2026-12 실측/문서 확인) */
+const DEFAULT_PERSONAS = [
+  { id:"p01", emoji:"🧭", name:"제미나이 라이트", provider:"gemini",     model:"gemini-3.5-flash-lite", role:"회의 진행·정리. 짧고 명확하게, 결론부터.", on:true },
+  { id:"p02", emoji:"💡", name:"제미나이 플래시", provider:"gemini",     model:"gemini-3.8-flash",      role:"폭넓은 관점. 놓친 가능성과 반대 논거를 먼저 짚는다.", on:false },
+  { id:"p03", emoji:"🏗️", name:"그록 CTO",       provider:"groq",       model:"openai/gpt-oss-120b",   role:"기술·자동화 관점. 구현 난이도와 대안을 비교한다.", on:true },
+  { id:"p04", emoji:"⚙️", name:"그록 개발",      provider:"groq",       model:"qwen/qwen3.8-27b",      role:"실행 관점. 오늘 바로 할 수 있는 일 3가지를 낸다.", on:true },
+  { id:"p05", emoji:"🔍", name:"GLM 비판자",     provider:"openrouter", model:"z-ai/glm-5.3:free",     role:"냉정한 비판자. 허점·리스크·비용을 지적한다.", on:true },
+  { id:"p06", emoji:"📊", name:"네모트론 분석",  provider:"openrouter", model:"nvidia/nemotron-3.5-super-vl:free", role:"데이터·지표 관점. 숫자로 확인할 것을 정한다.", on:true },
+  { id:"p07", emoji:"🎨", name:"뮤즈 카피",      provider:"openrouter", model:"meta/muse-ember-1.1:free", role:"문장·카피·이름. 짧고 감각 있게.", on:true },
+  { id:"p08", emoji:"🎓", name:"젬마 교사",      provider:"openrouter", model:"google/gemma-4-31b-it:free", role:"초보자도 이해하게 풀어 설명한다. 비유를 쓴다.", on:true },
+  { id:"p09", emoji:"🧠", name:"울트라 추론",    provider:"openrouter", model:"nvidia/nemotron-3-ultra-550b-a55b:free", role:"깊게 따진다. 가정과 결론의 근거를 분리한다.", on:false },
+  { id:"p10", emoji:"🛠️", name:"엔비디아 NIM",   provider:"nvidia",     model:"nvidia/nemotron-3.5-super-vl-120b-a12b", role:"보조 의견. 중계가 켜져 있을 때만 참석.", on:false },
+  { id:"p11", emoji:"🇰🇷", name:"HASA 큐웬",     provider:"hasa",       model:"qwen3-coder",           role:"국내 공공 AI 관점. 코드·문서 실무.", on:false },
+  { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone_v2.5",         role:"한국어 뉘앙스·공문체 검토.", on:false }
+];
+
+let S = load();
+
+function load(){
+  let raw = null;
+  try{ raw = JSON.parse(localStorage.getItem(LS_KEY) || "null"); }catch(e){}
+  const s = raw && typeof raw === "object" ? raw : {};
+  s.providers = s.providers || {};
+  for(const k of Object.keys(PROVIDERS)) s.providers[k] = Object.assign({key:"", models:[]}, s.providers[k] || {});
+  s.personas = Array.isArray(s.personas) && s.personas.length ? s.personas : DEFAULT_PERSONAS.map(p=>({...p}));
+  s.relay = Object.assign({url:"", token:""}, s.relay || {});
+  s.summary = s.summary || "p01";
+  s.history = Array.isArray(s.history) ? s.history : [];
+  s.usage = Object.assign({}, s.usage || {});   // {provider:{date,count}}
+  return s;
+}
+function save(){ localStorage.setItem(LS_KEY, JSON.stringify(S)); }
+function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("on"),1900); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function md(s){
+  let h = esc(s);
+  h = h.replace(/```([\s\S]*?)```/g, (m,c)=>`<code style="display:block;white-space:pre-wrap;padding:8px;margin:6px 0">${c}</code>`);
+  h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+  h = h.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  h = h.replace(/^\s*[-*]\s+/gm, "· ");
+  return h;
+}
+
+/* ---------------- 서비스 호출 ---------------- */
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function bump(provider){
+  const u = S.usage[provider] || {date:todayStr(), count:0};
+  if(u.date !== todayStr()){ u.date = todayStr(); u.count = 0; }
+  u.count++; S.usage[provider] = u; save();
+}
+function endpointFor(provider){
+  const p = PROVIDERS[provider];
+  if(DEMO) return { base: p.base, auth: "demo", relayed:false };
+  if(p.direct && S.providers[provider].key) return { base: p.base, auth: S.providers[provider].key, relayed:false };
+  if(!p.direct && S.relay.url) return { base: S.relay.url.replace(/\/+$/,"") + "/" + provider, auth: S.relay.token || "", relayed:true };
+  return null;
+}
+
+function readError(data, text, status){
+  const pick = (o)=>{
+    if(!o) return null;
+    if(typeof o === "string") return o;
+    if(Array.isArray(o)) return pick(o[0]);
+    const e = o.error || o;
+    if(typeof e === "string") return e;
+    return e.message || e.detail || e.msg || null;
+  };
+  let m = null;
+  try{ m = pick(data); }catch(e){}
+  if(!m) m = (text || "").replace(/\s+/g, " ").slice(0, 240);
+  if(!m) m = "HTTP " + status;
+  return String(m).replace(/^\[|\]$/g, "").trim();
+}
+
+async function callModel(provider, model, system, user, opt={}){
+  if(DEMO){
+    await new Promise(r=>setTimeout(r, 400 + Math.random()*900));
+    const t = DEMO_TEXT[Math.floor(Math.random()*DEMO_TEXT.length)];
+    return { content: `(데모 응답 · ${model})\n` + t, ms: Math.round(400+Math.random()*900), usage:{prompt_tokens:120, completion_tokens:180} };
+  }
+  const ep = endpointFor(provider);
+  if(!ep) throw new Error(ep === null && !S.providers[provider].key && PROVIDERS[provider].direct ? "키 없음" : "중계 미설정");
+  const ctrl = new AbortController();
+  const timeoutMs = opt.timeoutMs || 60000;
+  const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
+  const t0 = performance.now();
+  try{
+    const headers = { "Content-Type":"application/json" };
+    if(ep.auth) headers.Authorization = "Bearer " + ep.auth;
+    if(provider === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "AI Meeting Room"; }
+    const body = {
+      model,
+      messages: [ system ? {role:"system", content:system} : null, {role:"user", content:user} ].filter(Boolean),
+      max_tokens: opt.maxTokens || 700,
+      temperature: opt.temperature == null ? 0.6 : opt.temperature,
+      stream:false
+    };
+    const res = await fetch(ep.base + "/chat/completions", { method:"POST", headers, body: JSON.stringify(body), signal: ctrl.signal });
+    const text = await res.text();
+    let data = null; try{ data = JSON.parse(text); }catch(e){}
+    const ms = Math.round(performance.now() - t0);
+    if(!res.ok){
+      const err = new Error(readError(data, text, res.status));
+      err.http = res.status; err.ms = ms; throw err;
+    }
+    const content = data?.choices?.[0]?.message?.content ?? "";
+    return { content: (typeof content === "string" ? content : JSON.stringify(content)), ms, usage: data?.usage || null };
+  }catch(e){
+    if(e.name === "AbortError"){ const err = new Error("응답 시간 초과(" + Math.round(timeoutMs/1000) + "초)"); err.ms = Math.round(performance.now()-t0); throw err; }
+    if(e instanceof TypeError){ const err = new Error("브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); err.ms = Math.round(performance.now()-t0); throw err; }
+    throw e;
+  }finally{ clearTimeout(timer); }
+}
+
+/* ---------------- 회의 ---------------- */
+const threadEl = document.getElementById("thread");
+let running = false;
+
+function activePersonas(){
+  return S.personas.filter(p=>p.on && (endpointFor(p.provider)));
+}
+
+function renderWho(){
+  const box = document.getElementById("whoPicker");
+  const ready = activePersonas();
+  box.innerHTML = ready.length
+    ? ready.map(p=>`<button data-pid="${p.id}" class="on">${p.emoji} ${esc(p.name)}</button>`).join("")
+        + `<button data-pid="all" class="on">@all 전원</button>`
+    : `<button data-pid="none" disabled style="opacity:.6">설정에서 키를 넣어 주세요</button>`;
+  box.querySelectorAll("button[data-pid]:not([data-pid=none])").forEach(b=>{
+    b.onclick = ()=>{ b.classList.toggle("on"); };
+  });
+  document.getElementById("keyState").textContent = ready.length ? ready.length + "명 준비" : "키 미설정";
+}
+function readyCount(){ return activePersonas().length; }
+
+async function ask(){
+  if(running) return;
+  const ta = document.getElementById("q");
+  const text = ta.value.trim();
+  if(!text) return;
+  const targetIds = [...document.querySelectorAll("#whoPicker button.on")].map(b=>b.dataset.pid).filter(id=>id!=="all");
+  let targets = activePersonas();
+  if(targetIds.length){ targets = targets.filter(p=>targetIds.includes(p.id)); }
+  if(!targets.length){ toast("먼저 설정에서 키를 넣고 참석자를 켜 주세요"); return; }
+
+  running = true; ta.value=""; ta.style.height="auto";
+  document.getElementById("btnSend").textContent = "회의 중";
+  document.getElementById("statChip").textContent = targets.length + "명 회의 중";
+
+  const qCard = document.createElement("div");
+  qCard.className = "q"; qCard.innerHTML = `<div class="who">나 · ${new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</div><div class="txt">${esc(text)}</div>`;
+  threadEl.appendChild(qCard);
+
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  threadEl.appendChild(grid);
+
+  const cards = new Map();
+  targets.forEach(p=>{
+    const el = document.createElement("div");
+    el.className = "ans pending";
+    el.innerHTML = `<div class="head">${p.emoji} ${esc(p.name)} <span class="spin"></span></div>
+      <div class="meta"><span class="chip">${esc(PROVIDERS[p.provider].label)}</span><span>${esc(p.model)}</span></div>
+      <div class="body" style="color:#8b949e">생각 중…</div>`;
+    cards.set(p.id, el); grid.appendChild(el);
+  });
+
+  const results = await Promise.all(targets.map(async p=>{
+    try{
+      const r = await callModel(p.provider, p.model, p.role, text);
+      bump(p.provider);
+      return { p, ok:true, ...r };
+    }catch(e){ return { p, ok:false, err:e, ms:e.ms }; }
+  }));
+
+  results.forEach(r=>{
+    const el = cards.get(r.p.id);
+    el.classList.remove("pending");
+    el.classList.add(r.ok ? "ok" : "err");
+    const tokens = r.usage ? `${(r.usage.prompt_tokens||0)+ (r.usage.completion_tokens||0)}토큰` : "";
+    if(r.ok){
+      el.innerHTML = `<div class="head">${r.p.emoji} ${esc(r.p.name)} <span class="chip ok">성공</span></div>
+        <div class="meta"><span class="chip">${esc(PROVIDERS[r.p.provider].label)}</span><span>${esc(r.p.model)}</span><span>${r.ms}ms</span><span>${tokens}</span></div>
+        <div class="body">${md(r.content)}</div>`;
+    }else{
+      el.innerHTML = `<div class="head">${r.p.emoji} ${esc(r.p.name)} <span class="chip bad">실패</span></div>
+        <div class="meta"><span class="chip">${esc(PROVIDERS[r.p.provider].label)}</span><span>${esc(r.p.model)}</span><span>${r.ms||0}ms</span>${r.err && r.err.http ? `<span>HTTP ${r.err.http}</span>`:""}</div>
+        <div class="body" style="color:#ffb3ad">${esc(r.err && r.err.message || "알 수 없는 오류")}</div>`;
+    }
+  });
+
+  // 요약
+  renderUsage();
+  const okResults = results.filter(r=>r.ok);
+  if(okResults.length >= 2){
+    const sumP = S.personas.find(p=>p.id === S.summary) || targets[0];
+    const sumCard = document.createElement("div");
+    sumCard.className = "ans pending"; sumCard.style.gridColumn = "1 / -1";
+    sumCard.innerHTML = `<div class="head">🧾 회의 요약 <span class="spin"></span></div><div class="meta"><span>${esc(sumP.name)}</span></div><div class="body" style="color:#8b949e">정리 중…</div>`;
+    grid.appendChild(sumCard);
+    const joined = okResults.map(r=>`[${r.p.name}]\n${r.content}`).join("\n\n").slice(0, 24000);
+    try{
+      const r = await callModel(sumP.provider, sumP.model,
+        "너는 회의 서기다. 답변들을 비교해 한국어로 간결하게 정리한다.",
+        `아래는 같은 안건에 대한 여러 AI의 답변이다.\n\n안건: ${text}\n\n${joined}\n\n다음 형식으로만 답해라:\n1) 핵심 결론 3줄\n2) AI별로 갈린 지점 (2~4줄)\n3) 지금 할 일 1줄`, { maxTokens: 600, temperature: 0.3 });
+      bump(sumP.provider);
+      sumCard.classList.remove("pending"); sumCard.classList.add("ok");
+      sumCard.innerHTML = `<div class="head">🧾 회의 요약 <span class="chip ok">성공</span></div>
+        <div class="meta"><span>${esc(sumP.name)}</span><span>${esc(sumP.model)}</span><span>${r.ms}ms</span></div>
+        <div class="body">${md(r.content)}</div>`;
+    }catch(e){
+      sumCard.classList.remove("pending"); sumCard.classList.add("err");
+      sumCard.innerHTML = `<div class="head">🧾 회의 요약 <span class="chip bad">실패</span></div><div class="body" style="color:#ffb3ad">${esc(e.message)}</div>`;
+    }
+  }
+
+  S.history.push({ t: Date.now(), q:text, answers: results.map(r=>({id:r.p.id, ok:r.ok, ms:r.ms})) });
+  S.history = S.history.slice(-50); save();
+  running = false;
+  document.getElementById("btnSend").textContent = "전송";
+  document.getElementById("statChip").textContent = "준비";
+  qCard.scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+/* ---------------- 설정 화면 ---------------- */
+function renderUsage(){
+  const t = todayStr();
+  const parts = Object.entries(S.usage).filter(([,u])=>u.date===t).map(([k,u])=>`${PROVIDERS[k]?PROVIDERS[k].label:k} ${u.count}회`);
+  const el = document.getElementById("modeState");
+  if(el) el.textContent = "무료 모델 전용 · 오늘 호출 " + (parts.length ? parts.join(" · ") : "0회");
+}
+
+function renderProviders(){
+  document.getElementById("provList").innerHTML = Object.entries(PROVIDERS).map(([k,p])=>{
+    const st = S.providers[k];
+    const badge = p.direct ? `<span class="chip ok">브라우저 직결 O</span>` : `<span class="chip bad">중계 필요</span>`;
+    return `<div class="card" style="background:#0b1017">
+      <div class="row" style="justify-content:space-between"><strong style="font-size:13.5px">${esc(p.label)}</strong>${badge}</div>
+      <div class="hint" style="margin:3px 0 0">${esc(p.note)} · ${esc(p.home)}</div>
+      <label>API 키</label>
+      <input data-prov="${k}" class="kinput" type="password" placeholder="비워두면 이 참석자는 제외" value="${esc(st.key)}">
+      <div class="row" style="margin-top:7px">
+        <button class="ghost" data-models="${k}">모델 목록 불러오기</button>
+        <span class="hint" data-mlist="${k}">${st.models && st.models.length ? st.models.length + "개 확인됨" : ""}</span>
+      </div>
+      <datalist id="dl-${k}">${(st.models||[]).map(m=>`<option value="${esc(m)}">`).join("")}</datalist>
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".kinput").forEach(inp=>{
+    inp.oninput = ()=>{ S.providers[inp.dataset.prov].key = inp.value.trim(); save(); renderWho(); };
+  });
+  document.querySelectorAll("[data-models]").forEach(btn=>{
+    btn.onclick = ()=>loadModels(btn.dataset.models, btn);
+  });
+  document.getElementById("relayUrl").value = S.relay.url || "";
+  document.getElementById("relayToken").value = S.relay.token || "";
+}
+
+async function loadModels(provider, btn){
+  const p = PROVIDERS[provider];
+  const ep = endpointFor(provider);
+  if(!ep){ toast("키(또는 중계)를 먼저 넣어 주세요"); return; }
+  const old = btn.textContent; btn.textContent = "불러오는 중…";
+  try{
+    const res = await fetch(ep.base + "/models", { headers: ep.auth ? {Authorization:"Bearer " + ep.auth} : {} });
+    const data = await res.json();
+    const ids = (data.data || data.models || []).map(m=>m.id || m.name).filter(Boolean);
+    if(!ids.length) throw new Error("목록이 비었습니다");
+    S.providers[provider].models = ids.slice(0, 200); save(); renderProviders();
+    toast(ids.length + "개 모델 확인");
+  }catch(e){ toast("실패: " + e.message.slice(0, 40)); }
+  finally{ btn.textContent = old; }
+}
+
+function renderPersonas(){
+  document.getElementById("personaList").innerHTML = S.personas.map(p=>{
+    const pr = PROVIDERS[p.provider];
+    const dl = (S.providers[p.provider].models||[]);
+    const has = endpointFor(p.provider);
+    return `<div class="persona">
+      <span class="em">${p.emoji}</span>
+      <div>
+        <div class="nm">${esc(p.name)} ${has?"":`<span class="chip bad">${pr.direct?"키 없음":"중계 필요"}</span>`}</div>
+        <div class="sub">${esc(pr.label)} · ${esc(p.model)}</div>
+        <input data-model="${p.id}" list="dl-${p.provider}" value="${esc(p.model)}" style="margin-top:5px;font-size:12.5px;padding:7px 9px">
+      </div>
+      <button class="toggle ${p.on?"on":""}" data-tog="${p.id}" aria-label="참석 토글"></button>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("[data-tog]").forEach(b=>{
+    b.onclick = ()=>{ const p = S.personas.find(x=>x.id===b.dataset.tog); p.on = !p.on; save(); renderPersonas(); renderWho(); };
+  });
+  document.querySelectorAll("[data-model]").forEach(inp=>{
+    inp.onchange = ()=>{ const p = S.personas.find(x=>x.id===inp.dataset.model); p.model = inp.value.trim(); save(); renderPersonas(); };
+  });
+  const sum = document.getElementById("sumPick");
+  sum.innerHTML = S.personas.map(p=>`<option value="${p.id}" ${p.id===S.summary?"selected":""}>${p.emoji} ${esc(p.name)}</option>`).join("");
+  sum.onchange = ()=>{ S.summary = sum.value; save(); };
+}
+
+/* ---------------- 진단 (공급자 단위) ---------------- */
+async function runDiag(){
+  const out = document.getElementById("diagOut");
+  const perProvider = new Map();
+  S.personas.filter(p=>p.on).forEach(p=>{ if(!perProvider.has(p.provider)) perProvider.set(p.provider, p); });
+  if(!perProvider.size){ out.innerHTML = `<p class="hint">켜 둔 참석자가 없습니다.</p>`; return; }
+  out.innerHTML = `<table class="diag">${[...perProvider.values()].map(p=>
+    `<tr><td>${esc(PROVIDERS[p.provider].label)}</td><td data-d="${p.provider}" class="hint">대기…</td></tr>`).join("")}</table>`;
+  for(const [prov, p] of perProvider){
+    const cell = out.querySelector(`[data-d="${prov}"]`);
+    cell.textContent = "확인 중…";
+    const ep = endpointFor(prov);
+    if(!ep){
+      cell.innerHTML = `<span class="chip warn">미설정</span> ${PROVIDERS[prov].direct ? "키 없음" : "중계 미설정"}`;
+      continue;
+    }
+    try{
+      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000 });
+      cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · 모델 응답 도착`;
+    }catch(e){
+      if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 브라우저 CORS/네트워크 차단`;
+      else if(e.http) cell.innerHTML = `<span class="chip warn">HTTP ${e.http}</span> 도달은 됨 · ${esc(e.message).slice(0,70)}`;
+      else cell.innerHTML = `<span class="chip bad">실패</span> ${esc(e.message).slice(0,70)}`;
+    }
+  }
+}
+
+/* ---------------- 내보내기 / 가져오기 ---------------- */
+function exportJSON(){
+  const blob = new Blob([JSON.stringify(S, null, 2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "ai-meeting-room-" + todayStr() + ".json";
+  a.click(); URL.revokeObjectURL(a.href);
+  toast("설정 파일 저장됨 (키 포함 — 안전한 곳에 보관)");
+}
+
+/* ---------------- 이벤트 연결 ---------------- */
+document.getElementById("btnSend").onclick = ask;
+document.getElementById("q").addEventListener("keydown", e=>{
+  if(e.key === "Enter" && (e.metaKey || e.ctrlKey)){ e.preventDefault(); ask(); }
+});
+document.getElementById("q").addEventListener("input", e=>{
+  const t = e.target; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px";
+});
+document.getElementById("btnSet").onclick = ()=>{
+  document.getElementById("sheet").classList.add("open");
+  renderProviders(); renderPersonas();
+};
+document.getElementById("btnClose").onclick = ()=>document.getElementById("sheet").classList.remove("open");
+document.getElementById("btnDiag").onclick = ()=>{
+  document.getElementById("diagSheet").classList.add("open");
+  document.getElementById("diagOut").innerHTML = "";
+};
+document.getElementById("btnCloseDiag").onclick = ()=>document.getElementById("diagSheet").classList.remove("open");
+document.getElementById("btnRunDiag").onclick = runDiag;
+document.getElementById("btnExport").onclick = exportJSON;
+document.getElementById("btnImport").onclick = ()=>document.getElementById("fileIn").click();
+document.getElementById("btnLog").onclick = ()=>{
+  const parts = [];
+  threadEl.querySelectorAll(".q, .ans").forEach(el=>{
+    if(el.classList.contains("q")){
+      const who = el.querySelector(".who")?.textContent || "질문";
+      parts.push("## " + who + "\n\n" + (el.querySelector(".txt")?.innerText || ""));
+    }else{
+      const head = el.querySelector(".head")?.innerText?.trim() || "답변";
+      const meta = el.querySelector(".meta")?.innerText?.replace(/\s+/g," ").trim() || "";
+      parts.push("### " + head + "\n_" + meta + "_\n\n" + (el.querySelector(".body")?.innerText || ""));
+    }
+  });
+  if(!parts.length){ toast("회의록이 비어 있습니다"); return; }
+  const md = "# AI 회의록 " + new Date().toLocaleString("ko-KR") + "\n\n" + parts.join("\n\n---\n\n") + "\n";
+  const blob = new Blob([md], {type:"text/markdown"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "ai-meeting-room-" + new Date().toISOString().slice(0,10) + ".md";
+  a.click(); URL.revokeObjectURL(a.href);
+  toast("회의록을 저장했습니다");
+};
+document.getElementById("fileIn").onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const fr = new FileReader();
+  fr.onload = ()=>{ try{ localStorage.setItem(LS_KEY, fr.result); S = load(); renderWho(); renderProviders(); renderPersonas(); toast("설정을 불러왔습니다"); }catch(err){ toast("파일 형식 오류"); } };
+  fr.readAsText(f);
+};
+document.getElementById("btnWipe").onclick = ()=>{
+  if(!confirm("키와 설정을 모두 지웁니다. 계속할까요?")) return;
+  localStorage.removeItem(LS_KEY); S = load(); renderWho(); renderProviders(); renderPersonas(); toast("초기화됨");
+};
+document.getElementById("btnDemo").onclick = ()=>{ location.href = location.pathname + "?demo=1"; };
+document.getElementById("relayUrl").oninput = e=>{ S.relay.url = e.target.value.trim(); save(); renderWho(); };
+document.getElementById("relayToken").oninput = e=>{ S.relay.token = e.target.value.trim(); save(); };
+
+renderWho();
+if(DEMO){
+  const el = document.createElement("div");
+  el.className = "warnbox";
+  el.innerHTML = `데모 모드입니다. 실제 API는 호출하지 않고 가짜 응답으로 화면만 보여줍니다. <a href="${location.pathname}">실제 모드로 돌아가기</a>`;
+  document.querySelector(".wrap").prepend(el);
+}
+document.getElementById("q").focus();
+</script>
+</body>
+</html>
