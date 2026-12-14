@@ -321,7 +321,9 @@ async function callModel(provider, model, system, user, opt={}){
   };
   /* Z.ai 무료 Flash는 사고 과정(thinking)을 끄면 빠르고, max_tokens를 사고에 쓰지 않는다. */
   if(provider === "zai") body.thinking = { type:"disabled" };
-  const tries = opt.tries || 3;
+  /* Z.ai는 프리플라이트(CORS) 응답이 간헐적으로 빠져 브라우저에서 막힌다(2026-12-15 실측 3회 중 1회 통과).
+     막힌 시도는 요청이 나가기도 전에 즉시 끝나므로 횟수를 늘려 잡는다. */
+  const tries = opt.tries || (provider === "zai" ? 6 : 3);
   const t0 = performance.now();
   let last = null;
   for(let attempt = 1; attempt <= tries; attempt++){
@@ -340,13 +342,16 @@ async function callModel(provider, model, system, user, opt={}){
       return { content: (typeof content === "string" ? content : JSON.stringify(content)), ms, usage: data?.usage || null, attempt };
     }catch(e){
       let err = e;
+      const wasTypeError = e instanceof TypeError;
       if(e.name === "AbortError"){ err = new Error("응답 시간 초과(" + Math.round(timeoutMs/1000) + "초)"); }
-      else if(e instanceof TypeError){ err = new Error("브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); }
+      else if(wasTypeError){ err = new Error(provider === "zai"
+        ? "Z.ai가 브라우저 요청을 막았습니다(CORS 프리플라이트 간헐 차단). 진단을 다시 돌리면 대개 붙습니다."
+        : "브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); }
       if(err.ms == null) err.ms = Math.round(performance.now()-t0);
       last = err;
-      /* 429(무료 한도·혼잡)·5xx는 잠시 뒤 한 번 더 보낸다. */
-      const retryable = err.http === 429 || (err.http >= 500 && err.http < 600);
-      if(attempt < tries && retryable){ await sleep(attempt === 1 ? 1500 : 4000); continue; }
+      /* 429(무료 한도·혼잡)·5xx·Z.ai 프리플라이트 차단은 잠시 뒤 다시 보낸다. */
+      const retryable = err.http === 429 || (err.http >= 500 && err.http < 600) || (provider === "zai" && wasTypeError);
+      if(attempt < tries && retryable){ await sleep(provider === "zai" && wasTypeError ? 300 : (attempt === 1 ? 1500 : 4000)); continue; }
       if(err.http === 429 && !/혼잡|한도/.test(err.message)) err.message += " · 무료 한도/혼잡 — 잠시 뒤 다시";
       throw err;
     }finally{ clearTimeout(timer); }
@@ -576,7 +581,7 @@ async function runDiag(){
       continue;
     }
     try{
-      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000, tries: 2 });
+      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000, tries: prov === "zai" ? 6 : 2 });
       cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · 모델 응답 도착`;
     }catch(e){
       if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 브라우저 CORS/네트워크 차단`;

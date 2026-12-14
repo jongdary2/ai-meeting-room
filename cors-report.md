@@ -12,7 +12,7 @@
 | **Google Gemini** | `generativelanguage.googleapis.com/v1beta/openai` | 200 · `ACAO: <요청 origin>` 반사 | 400/401에도 `ACAO` 반사 | ✅ **브라우저 직결 가능** |
 | **Groq** | `api.groq.com/openai/v1` | 204 · `ACAO: *` | 401에도 `ACAO: *` | ✅ **직결 가능** |
 | **OpenRouter** | `openrouter.ai/api/v1` | 204 · `ACAO: *` (+ 노출 헤더 다수) | 401에도 `ACAO: *` | ✅ **직결 가능** |
-| **Z.ai (GLM)** | `api.z.ai/api/paas/v4` | 200 · `ACAO: <origin>` · `Allow-Credentials: true` | 401에도 `ACAO` 반사 | ✅ **직결 가능** |
+| **Z.ai (GLM)** | `api.z.ai/api/paas/v4` | 200 · `ACAO: <origin>` · `Allow-Credentials: true` **(간헐적 — 아래 주의)** | 401에도 `ACAO` 반사 | ⚠️ **프리플라이트가 간헐적으로 막힘 (앱이 자동 재시도)** |
 | **NVIDIA NIM** | `integrate.api.nvidia.com/v1` | 200 이지만 CORS 헤더 **없음** | 401에 CORS 헤더 **없음** | ⛔ **차단 (중계 필요)** |
 | **Open AI Service Hub (HASA)** | `open.hasa.re.kr/v1` | **405** (`Allow: POST`) · CORS 헤더 없음 | 403에 CORS 헤더 **없음** | ⛔ **차단 (중계 필요)** |
 | **LG K-EXAONE** | `api.exaone.ai/v1` | **401** · CORS 헤더 없음 | 401에 CORS 헤더 **없음** | ⛔ **차단 (중계 필요)** |
@@ -44,3 +44,20 @@
 ```bash
 python3 cors_probe.py     # 위 표의 1번(헤더) 부분을 그대로 다시 뽑는다
 ```
+
+## ⚠️ Z.ai 프리플라이트 — 2026-12-15 02:10 실측 정정
+
+같은 날 밤 실서비스 진단에서 Z.ai만 `브라우저에서 차단됨(CORS)`으로 떴다. 그 자리에서 다시 재보니:
+
+| 요청 | 결과 |
+|---|---|
+| `OPTIONS`(프리플라이트, `Origin`+`ACR-Method`+`ACR-Headers`) | **200이지만 `Access-Control-Allow-*` 가 붙었다 빠졌다 함** — **33회 중 10회(약 30%)만** CORS 헤더 |
+| `POST /chat/completions` (`Origin` 포함) | **매번** `ACAO: <origin>` + `Allow-Credentials: true` (401·429·200 모두) |
+| `GET /models` (`Origin`) | 매번 `ACAO` 반사 |
+
+→ **본문 응답은 CORS를 허용하는데 프리플라이트에서 헤더가 빠지는 경우가 2/3** (Alibaba WAF `acw_tc` 쿠키가 붙는 응답과 겹치는 듯).
+브라우저는 `Authorization` 헤더 때문에 반드시 프리플라이트를 거치므로, 그 2/3에서는 요청이 나가기도 전에 막힌다.
+
+**그래서 앱이 이렇게 바뀌었다**: Z.ai 호출만 프리플라이트 차단을 **최대 6회까지 즉시 재시도**(막힌 시도는 요청이 안 나가므로 비용 0).
+6회면 통과 확률이 약 91%이고, 그래도 실패하면 카드에 `Z.ai가 브라우저 요청을 막았습니다(간헐 차단) — 진단을 다시 돌리면 대개 붙습니다` 로 이유를 남긴다.
+완전히 안정시키려면 **중계 경로로 보내는 것이 정답**이다(키를 서버로 보내지 않고 브라우저 키를 그대로 전달하는 패스스루 모드가 필요).

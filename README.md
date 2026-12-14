@@ -122,8 +122,9 @@ git push origin main:gh-pages
 | 엔드포인트 | `https://api.z.ai/api/paas/v4` (OpenAI 호환 · `POST /chat/completions`) |
 | 무료 모델 | `glm-4.7-flash` · `glm-4.5-flash` · `glm-4.6v-flash` — **이 3종만 $0** |
 | 유료 | `glm-5.x`·`glm-5.3-flash`·`glm-4.7`(플래시 아님) 등 나머지 (설정에서 고르면 경고 칩) |
-| CORS | `ACAO: <origin>` 반사 · 브라우저 직결 가능 |
+| CORS | `POST`/`GET`은 `ACAO: <origin>` 반사 · 다만 **프리플라이트(OPTIONS)는 33회 중 10회만 헤더를 붙여줌** → 앱이 자동 재시도(최대 6회) |
 | 실측 | `GET /models` → **200**, `POST /chat/completions` + `glm-4.7-flash` → **200 정상 응답**(3회 중 1회, 나머지 2회는 아래 429) |
+| 프리플라이트 | `OPTIONS`가 200이면서 CORS 헤더를 빠뜨리는 일이 잦다(2/3). 그때 브라우저는 요청을 보내기 전에 막히므로 **Z.ai만 최대 6회 즉시 재시도**한다. 6회면 약 91%. |
 | 429 | `{"code":"1305","message":"The service may be temporarily overloaded…"}` — 무료 Flash 혼잡. 앱이 자동 재시도하지만 계속 뜨면 잠시 뒤 다시 |
 | 모델 목록 주의 | `/models` 응답에 `glm-4.7-flash`가 **없습니다**(최신 유료 계열만 나옴). 그래서 앱이 무료 3종을 datalist 맨 앞에 직접 넣습니다. |
 
