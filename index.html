@@ -79,6 +79,11 @@
   .persona .em{font-size:17px}
   .persona .nm{font-weight:600}
   .persona .sub{font-size:11px;color:var(--dim)}
+  /* 참석자 모델: 평소엔 드롭다운 한 줄, '직접 입력…'을 골랐을 때만 입력칸이 열린다 */
+  .persona select.msel{margin-top:5px;font-size:12.5px;padding:8px 9px;min-height:38px;
+    text-overflow:ellipsis;background:#0b1017}
+  .persona .cwrap{margin-top:6px}
+  .persona .cwrap input{font-size:12.5px;padding:7px 9px}
   .toggle{width:42px;height:24px;border-radius:999px;background:#39404a;border:0;position:relative;cursor:pointer;flex:0 0 auto}
   .toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#c9d1d9;transition:.16s}
   .toggle.on{background:#1f6f3f}
@@ -162,6 +167,7 @@
     <div id="provList"></div>
 
     <h2>3. 회의 참석자</h2>
+    <p class="hint" style="margin:0 0 8px">모델은 <b>드롭다운에서 한 번에</b> 고르면 바로 저장됩니다. 무료 모델은 <code>[무료]</code>, Z.ai 무료 3종 밖의 GLM은 <code>[유료 가능]</code>으로 표시합니다. 목록에 없는 모델은 맨 아래 <b>직접 입력…</b>을 고르세요.</p>
     <div id="personaList"></div>
     <div class="row" style="margin-top:8px">
       <select id="sumPick" style="flex:1"></select>
@@ -568,24 +574,65 @@ async function loadModels(provider, btn){
     const ids = (data.data || data.models || []).map(m=>m.id || m.name).filter(Boolean);
     if(!ids.length) throw new Error("목록이 비었습니다");
     /* 무료 모델은 목록에 안 나오는 경우가 있다(Z.ai /models에 glm-4.7-flash 없음). 무료 목록을 앞에 둔다. */
-    S.providers[provider].models = [...new Set([...(p.free||[]), ...ids])].slice(0, 200); save(); renderProviders();
+    S.providers[provider].models = [...new Set([...(p.free||[]), ...ids])].slice(0, 200); save();
+    renderProviders();
+    renderPersonas();   // 3번 참석자 드롭다운도 즉시 갱신(모달을 닫았다 열 필요 없음)
     toast(ids.length + "개 모델 확인");
   }catch(e){ toast("실패: " + e.message.slice(0, 40)); }
   finally{ btn.textContent = old; }
 }
 
+/* 참석자 모델 선택 — <select> 한 줄(모바일 Safari에서도 터치 한 번에 고른다).
+   목록 = 공급자 무료 추천(free) + '모델 목록 불러오기'로 가져온 st.models + 현재 모델(중복 제거)
+   라벨 = Z.ai 무료 3종·OpenRouter :free → [무료], Z.ai의 그 밖 모델 → [유료 가능]
+   맨 아래 '직접 입력…'을 고른 뒤에만 텍스트 입력칸이 열린다. */
+const CUSTOM_OPT = "__custom__";
+const customOpen = {};   // { personaId:true } — 이번 화면에서 직접 입력을 연 참석자
+
+function modelLabel(provider, m){
+  const p = PROVIDERS[provider] || {};
+  if(p.free && p.free.includes(m)) return "[무료] " + m;
+  if(provider === "zai") return "[유료 가능] " + m;
+  if(provider === "openrouter" && /:free$/.test(m)) return "[무료] " + m;
+  return m;
+}
+
+function modelChoices(provider, current){
+  const p = PROVIDERS[provider] || {};
+  const st = (S.providers && S.providers[provider]) || {};
+  return [...new Set([...(p.free || []), ...(st.models || []), ...(current ? [current] : [])])]
+    .filter(m => typeof m === "string" && m.trim());
+}
+
+function updatePersonaSub(p){
+  const el = document.querySelector(`[data-sub="${p.id}"]`);
+  if(!el) return;
+  const pr = PROVIDERS[p.provider] || { label: p.provider };
+  const risk = paidRisk(p.provider, p.model);
+  el.innerHTML = `${esc(pr.label)} · ${p.model ? esc(p.model) : "(모델 미지정)"}${risk?` <span class="chip warn">${esc(risk)}</span>`:""}`;
+}
+
 function renderPersonas(){
   document.getElementById("personaList").innerHTML = S.personas.map(p=>{
-    const pr = PROVIDERS[p.provider];
-    const dl = (S.providers[p.provider].models||[]);
+    const pr = PROVIDERS[p.provider] || { label: p.provider };
+    const choices = modelChoices(p.provider, p.model);
+    const isCustom = !!customOpen[p.id] || !p.model;
+    const selVal = isCustom ? CUSTOM_OPT : p.model;
     const has = endpointFor(p.provider);
     const risk = paidRisk(p.provider, p.model);
-    return `<div class="persona">
+    return `<div class="persona" data-prow="${p.id}">
       <span class="em">${p.emoji}</span>
       <div>
         <div class="nm">${esc(p.name)} ${has?"":`<span class="chip bad">키 없음</span>`}</div>
-        <div class="sub">${esc(pr.label)} · ${esc(p.model)}${risk?` <span class="chip warn">${esc(risk)}</span>`:""}</div>
-        <input data-model="${p.id}" list="dl-${p.provider}" value="${esc(p.model)}" style="margin-top:5px;font-size:12.5px;padding:7px 9px">
+        <div class="sub" data-sub="${p.id}">${esc(pr.label)} · ${p.model ? esc(p.model) : "(모델 미지정)"}${risk?` <span class="chip warn">${esc(risk)}</span>`:""}</div>
+        <select class="msel" data-model="${p.id}" aria-label="${esc(p.name)} 모델 선택">
+          ${choices.map(m=>`<option value="${esc(m)}"${m===selVal?" selected":""}>${esc(modelLabel(p.provider, m))}</option>`).join("")}
+          <option value="${CUSTOM_OPT}"${isCustom?" selected":""}>직접 입력…</option>
+        </select>
+        <div class="cwrap" data-cwrap="${p.id}" style="display:${isCustom?"block":"none"}">
+          <input data-custom="${p.id}" value="${esc(p.model)}" placeholder="모델 ID 직접 입력 (예: glm-4.7-flash)"
+                 autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
       </div>
       <button class="toggle ${p.on?"on":""}" data-tog="${p.id}" aria-label="참석 토글"></button>
     </div>`;
@@ -593,8 +640,29 @@ function renderPersonas(){
   document.querySelectorAll("[data-tog]").forEach(b=>{
     b.onclick = ()=>{ const p = S.personas.find(x=>x.id===b.dataset.tog); p.on = !p.on; save(); renderPersonas(); renderWho(); };
   });
-  document.querySelectorAll("[data-model]").forEach(inp=>{
-    inp.onchange = ()=>{ const p = S.personas.find(x=>x.id===inp.dataset.model); p.model = inp.value.trim(); save(); renderPersonas(); };
+  /* 모델 드롭다운 — 고르는 즉시 저장. '직접 입력…'은 입력칸을 열기만 한다. */
+  document.querySelectorAll("select[data-model]").forEach(sel=>{
+    sel.onchange = ()=>{
+      const p = S.personas.find(x=>x.id===sel.dataset.model);
+      if(!p) return;
+      if(sel.value === CUSTOM_OPT){
+        customOpen[p.id] = true;
+        renderPersonas();
+        const inp = document.querySelector(`[data-custom="${p.id}"]`);
+        if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        return;
+      }
+      delete customOpen[p.id];
+      p.model = sel.value; save();
+      updatePersonaSub(p);   // 다시 그리지 않아 스크롤·포커스가 튀지 않게 문구만 갱신
+    };
+  });
+  document.querySelectorAll("input[data-custom]").forEach(inp=>{
+    const write = ()=>{ const p = S.personas.find(x=>x.id===inp.dataset.custom); if(!p) return;
+      p.model = inp.value.trim(); save(); updatePersonaSub(p); };
+    inp.oninput = write; inp.onchange = write;
+    inp.onblur = ()=>{ const p = S.personas.find(x=>x.id===inp.dataset.custom);
+      if(p && !p.model){ delete customOpen[p.id]; renderPersonas(); } };   // 비운 채 나가면 드롭다운으로 복귀
   });
   const sum = document.getElementById("sumPick");
   sum.innerHTML = S.personas.map(p=>`<option value="${p.id}" ${p.id===S.summary?"selected":""}>${p.emoji} ${esc(p.name)}</option>`).join("");
