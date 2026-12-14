@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AI 회의실 · 무료 API 직결</title>
-<meta name="description" content="GitHub Pages에서 무료 AI API를 브라우저로 직접 불러 병렬 회의를 진행하는 경량 회의실">
+<title>AI 회의실 · 오라클 중계기 7개 공급자</title>
+<meta name="description" content="GitHub Pages에서 7개 무료 AI를 오라클 중계기 경유로 불러 병렬 회의를 진행하는 경량 회의실">
 <style>
   :root{
     --bg:#0d1117; --bg2:#161b22; --bg3:#1f2630; --line:#2a323d;
@@ -113,11 +113,12 @@
     </div>
     <p class="hint" style="margin:8px 0 0">
       질문을 쓰면 켜 둔 AI들이 <b>동시에</b> 답합니다. 각 카드에 응답 시간·성공/실패·에러 원인이 그대로 보입니다.
-      열쇠(API 키)는 이 브라우저에만 저장되고 서버로 가지 않습니다.
+      호출은 모두 <b>오라클 중계기</b>를 지나갑니다 — <b>중계 토큰 하나</b>만 넣으면 서버에 등록된 AI를 바로 쓸 수 있고,
+      직접 넣은 개인 키는 그 요청에만 실려 나갑니다(브라우저 밖 저장 없음).
     </p>
   </div>
   <div id="thread"></div>
-  <div class="footer">AI 회의실 · 단일 HTML · 키는 localStorage에만 저장</div>
+  <div class="footer">AI 회의실 · 단일 HTML · 중계 토큰 하나로 7개 공급자</div>
 </div>
 
 <div class="composer">
@@ -143,13 +144,22 @@
       다른 기기로 옮길 때는 아래 <b>내보내기/가져오기</b>를 쓰세요.
     </div>
 
-    <h2>1. 열쇠 (API 키)</h2>
-    <div id="provList"></div>
+    <h2>1. 중계 토큰 하나면 끝 (권장)</h2>
+    <div class="okbox">
+      <b>중계 토큰(AI_RELAY_TOKEN) 1개만 입력하면</b> 서버(오라클 1호기)에 등록된 AI들을 바로 쓸 수 있습니다.
+      서버가 키를 가진 공급자(Z.ai 등)는 <b>개인 키 없이</b> 호출되고, 서버에 없는 공급자는 아래 2번에 개인 키를 넣으면 중계가 그 키로 대신 부릅니다.
+      어느 쪽이든 브라우저 → 오라클 중계기 → AI 순서라 <b>CORS 차단이 없습니다.</b>
+    </div>
+    <label>중계 주소</label><input id="relayUrl" placeholder="https://example.com (비우면 직결)">
+    <label>중계 토큰</label><input id="relayToken" type="password" placeholder="AI_RELAY_TOKEN 값">
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="btnHealth">서버 키 상태 확인</button>
+      <span class="hint" id="healthState">아직 확인 안 함</span>
+    </div>
 
-    <h2>2. 중계 서버 (선택)</h2>
-    <p class="hint" style="margin:0 0 6px">브라우저에서 막히는 API(엔비디아·HASA·엑사원)는 중계 주소를 넣어야 호출됩니다. 없으면 해당 참석자는 건너뜁니다.</p>
-    <label>중계 주소</label><input id="relayUrl" placeholder="https://example.com (비우면 미사용)">
-    <label>중계 토큰</label><input id="relayToken" type="password" placeholder="서버에서 발급한 중계 토큰">
+    <h2>2. 개인 API 키 (선택 · 중계에 실어 보내는 덮어쓰기용)</h2>
+    <p class="hint" style="margin:0 0 6px">비워두면 <b>서버에 등록된 키</b>로 호출합니다. 여기에 키를 넣으면 그 키가 <code>X-Provider-Key</code> 헤더로 중계에 전달되어 서버 키를 덮어씁니다(서버에 저장되지 않음).</p>
+    <div id="provList"></div>
 
     <h2>3. 회의 참석자</h2>
     <div id="personaList"></div>
@@ -179,7 +189,7 @@
       <h2 style="margin:0;border:0;padding:0">🩺 연결 진단</h2>
       <button class="ghost" id="btnCloseDiag">닫기</button>
     </div>
-    <p class="hint">참석자별로 아주 작은 요청(1토큰)을 보내 <b>도달/차단/키오류</b>를 구분합니다. 키가 없으면 가짜 키로 보내 도달 여부만 봅니다.</p>
+    <p class="hint">7개 공급자 모두에 아주 작은 요청(1토큰)을 보내 <b>정상 / 도달(혼잡·키 문제) / 차단</b>을 구분합니다. 모두 중계기를 지나므로 <b>차단 0건</b>이면 중계 경로가 살아 있다는 뜻입니다.</p>
     <div class="row"><button class="primary" id="btnRunDiag">진단 실행</button></div>
     <div style="margin-top:10px" id="diagOut"></div>
   </div>
@@ -205,14 +215,14 @@ const DEMO_TEXT = [
 ];
 
 const PROVIDERS = {
-  gemini:     { label:"Google Gemini",  base:"https://generativelanguage.googleapis.com/v1beta/openai", direct:true,  home:"aistudio.google.com", note:"무료: 분당 15회·일 수백회 수준" },
-  groq:       { label:"Groq",           base:"https://api.groq.com/openai/v1",                        direct:true,  home:"console.groq.com",   note:"무료: 분당 10회·일 100회(모델별)" },
-  openrouter: { label:"OpenRouter",     base:"https://openrouter.ai/api/v1",                          direct:true,  home:"openrouter.ai",      note:"무료 모델은 :free 표기, 일 50회" },
-  zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          direct:true,  home:"z.ai",               note:"무료: glm-4.7-flash · glm-4.5-flash · glm-4.6v-flash (다른 GLM은 유료)",
-                free:["glm-4.7-flash","glm-4.5-flash","glm-4.6v-flash"], defaultModel:"glm-4.7-flash", flaky:true },
-  nvidia:     { label:"NVIDIA NIM",     base:"https://integrate.api.nvidia.com/v1",                   direct:false, home:"build.nvidia.com",   note:"브라우저 차단 → 중계 필요" },
-  hasa:       { label:"Open AI Service Hub", base:"https://open.hasa.re.kr/v1",                       direct:false, home:"open.hasa.re.kr",    note:"브라우저 차단 → 중계 필요" },
-  exaone:     { label:"LG K-EXAONE",    base:"https://api.exaone.ai/v1",                              direct:false, home:"docs.exaone.ai",     note:"브라우저 차단 → 중계 필요" }
+  zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          home:"z.ai",               note:"무료: glm-4.7-flash · glm-4.5-flash · glm-4.6v-flash (다른 GLM은 유료)",
+                free:["glm-4.7-flash","glm-4.5-flash","glm-4.6v-flash"], defaultModel:"glm-4.7-flash" },
+  gemini:     { label:"Google Gemini",  base:"https://generativelanguage.googleapis.com/v1beta/openai", home:"aistudio.google.com", note:"무료: 분당 15회·일 수백회 수준" },
+  groq:       { label:"Groq",           base:"https://api.groq.com/openai/v1",                        home:"console.groq.com",   note:"무료: 분당 10회·일 100회(모델별)" },
+  openrouter: { label:"OpenRouter",     base:"https://openrouter.ai/api/v1",                          home:"openrouter.ai",      note:"무료 모델은 :free 표기, 일 50회" },
+  nvidia:     { label:"NVIDIA NIM",     base:"https://integrate.api.nvidia.com/v1",                   home:"build.nvidia.com",   note:"분당 40회 · 브라우저 직결은 CORS 차단" },
+  hasa:       { label:"Open AI Service Hub", base:"https://open.hasa.re.kr/v1",                       home:"open.hasa.re.kr",    note:"일 500건 · 브라우저 직결은 CORS 차단" },
+  exaone:     { label:"LG K-EXAONE",    base:"https://api.exaone.ai/v1",                              home:"docs.exaone.ai",     note:"30일 만료 · 분당 60회 · 브라우저 직결은 CORS 차단" }
 };
 
 /* 검증된 모델 id만 기본값으로 둔다 (2026-12 실측/문서 확인) */
@@ -229,7 +239,7 @@ const DEFAULT_PERSONAS = [
   { id:"p10", emoji:"🛠️", name:"엔비디아 NIM",   provider:"nvidia",     model:"nvidia/nemotron-3.5-super-vl-120b-a12b", role:"보조 의견. 중계가 켜져 있을 때만 참석.", on:false },
   { id:"p11", emoji:"🇰🇷", name:"HASA 큐웬",     provider:"hasa",       model:"qwen3-coder",           role:"국내 공공 AI 관점. 코드·문서 실무.", on:false },
   { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone_v2.5",         role:"한국어 뉘앙스·공문체 검토.", on:false },
-  /* Z.ai 직결 — 무료 Flash 모델(glm-4.7-flash). OpenRouter 경유 GLM(p05)과 별개로 Z.ai에 바로 붙는다. */
+  /* Z.ai — 무료 Flash 모델(glm-4.7-flash). OpenRouter 경유 GLM(p05)과 별개로 Z.ai에 바로 붙는다(중계 경유). */
   { id:"p13", emoji:"⚡", name:"GLM 플래시",     provider:"zai",        model:"glm-4.7-flash",         role:"실행 속도·핵심 요약 담당. 복잡한 안건을 바로 실행 단계로 정리한다.", on:true }
 ];
 
@@ -276,10 +286,32 @@ function bump(provider){
 }
 function endpointFor(provider){
   const p = PROVIDERS[provider];
-  if(DEMO) return { base: p.base, auth: "demo", relayed:false };
-  if(p.direct && S.providers[provider].key) return { base: p.base, auth: S.providers[provider].key, relayed:false };
-  if(!p.direct && S.relay.url) return { base: S.relay.url.replace(/\/+$/,"") + "/" + provider, auth: S.relay.token || "", relayed:true };
+  const key = ((S.providers[provider] && S.providers[provider].key) || "").trim();
+  if(DEMO) return { base: p.base, auth: "demo", relayed:false, providerKey:null };
+  /* 1순위: 중계기 — 모든 공급자가 같은 길로 간다(CORS·프리플라이트 문제 소멸).
+     개인 키를 넣었으면 X-Provider-Key 로 실어 보내고, 비었으면 서버 키를 쓴다. */
+  if(S.relay.url){
+    if(!key && SERVER_KEYS && SERVER_KEYS[provider] === false) return null; // 서버에도 개인 키도 없음
+    return { base: S.relay.url.replace(/\/+$/,"") + "/" + provider,
+             auth: S.relay.token || "", relayed:true, providerKey: key || null };
+  }
+  /* 2순위(중계 주소를 비운 경우): 개인 키로 직결 */
+  if(key) return { base: p.base, auth: key, relayed:false, providerKey: null };
   return null;
+}
+
+/* 중계기 /health 로 "서버가 키를 가진 공급자"를 확인한다(성공하면 boolean 맵, 실패하면 null). */
+let SERVER_KEYS = null;
+async function loadServerKeys(quiet=true){
+  if(!S.relay.url || !S.relay.token){ SERVER_KEYS = null; return null; }
+  try{
+    const res = await fetch(S.relay.url.replace(/\/+$/,"") + "/health", {
+      headers: { "Authorization": "Bearer " + S.relay.token } });
+    const data = await res.json();
+    SERVER_KEYS = data && data.providers ? data.providers : null;
+  }catch(e){ SERVER_KEYS = null; }
+  if(!quiet) renderProviders();
+  return SERVER_KEYS;
 }
 
 function readError(data, text, status){
@@ -307,11 +339,12 @@ async function callModel(provider, model, system, user, opt={}){
     return { content: `(데모 응답 · ${model})\n` + t, ms: Math.round(400+Math.random()*900), usage:{prompt_tokens:120, completion_tokens:180} };
   }
   const ep = endpointFor(provider);
-  if(!ep) throw new Error(ep === null && !S.providers[provider].key && PROVIDERS[provider].direct ? "키 없음" : "중계 미설정");
+  if(!ep) throw new Error("키 없음 — 중계 토큰을 넣거나 개인 키를 입력하세요");
   const timeoutMs = opt.timeoutMs || 60000;
   const headers = { "Content-Type":"application/json" };
   if(ep.auth) headers.Authorization = "Bearer " + ep.auth;
-  if(provider === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "AI Meeting Room"; }
+  if(ep.providerKey) headers["X-Provider-Key"] = ep.providerKey;   // 개인 키는 중계에만 실어 보낸다
+  if(provider === "openrouter" && !ep.relayed){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "AI Meeting Room"; }
   const body = {
     model,
     messages: [ system ? {role:"system", content:system} : null, {role:"user", content:user} ].filter(Boolean),
@@ -321,9 +354,8 @@ async function callModel(provider, model, system, user, opt={}){
   };
   /* Z.ai 무료 Flash는 사고 과정(thinking)을 끄면 빠르고, max_tokens를 사고에 쓰지 않는다. */
   if(provider === "zai") body.thinking = { type:"disabled" };
-  /* Z.ai는 프리플라이트(CORS) 응답이 간헐적으로 빠져 브라우저에서 막힌다(2026-12-15 실측 3회 중 1회 통과).
-     막힌 시도는 요청이 나가기도 전에 즉시 끝나므로 횟수를 늘려 잡는다. */
-  const tries = opt.tries || (provider === "zai" ? 6 : 3);
+  /* 중계 경유라 프리플라이트 문제는 없지만, Z.ai 무료 모델은 혼잡 429가 잦아 조금 더 참는다. */
+  const tries = opt.tries || (provider === "zai" ? 4 : 2);
   const t0 = performance.now();
   let last = null;
   for(let attempt = 1; attempt <= tries; attempt++){
@@ -344,14 +376,12 @@ async function callModel(provider, model, system, user, opt={}){
       let err = e;
       const wasTypeError = e instanceof TypeError;
       if(e.name === "AbortError"){ err = new Error("응답 시간 초과(" + Math.round(timeoutMs/1000) + "초)"); }
-      else if(wasTypeError){ err = new Error(provider === "zai"
-        ? "Z.ai가 브라우저 요청을 막았습니다(CORS 프리플라이트 간헐 차단). 진단을 다시 돌리면 대개 붙습니다."
-        : "브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); }
+      else if(wasTypeError){ err = new Error("중계기에 닿지 못했습니다 (네트워크·터널 주소 확인). 주소가 바뀌었으면 설정 → 중계 주소를 고치세요."); }
       if(err.ms == null) err.ms = Math.round(performance.now()-t0);
       last = err;
-      /* 429(무료 한도·혼잡)·5xx·Z.ai 프리플라이트 차단은 잠시 뒤 다시 보낸다. */
-      const retryable = err.http === 429 || (err.http >= 500 && err.http < 600) || (provider === "zai" && wasTypeError);
-      if(attempt < tries && retryable){ await sleep(provider === "zai" && wasTypeError ? 300 : (attempt === 1 ? 1500 : 4000)); continue; }
+      /* 429(무료 한도·혼잡)·5xx는 잠시 뒤 다시 보낸다. (중계 경유에서는 CORS 프리플라이트 재시도가 필요 없다) */
+      const retryable = err.http === 429 || (err.http >= 500 && err.http < 600);
+      if(attempt < tries && retryable){ await sleep(attempt === 1 ? 1500 : 3500); continue; }
       if(err.http === 429 && !/혼잡|한도/.test(err.message)) err.message += provider === "zai"
         ? " · 무료 모델 혼잡/한도 — 잠시 뒤 다시(설정에서 glm-4.5-flash로 바꿔도 됩니다)"
         : " · 무료 한도/혼잡 — 잠시 뒤 다시";
@@ -488,17 +518,28 @@ function paidRisk(provider, model){
   return "";
 }
 
+function providerState(k){
+  const personal = !!((S.providers[k] && S.providers[k].key) || "").trim();
+  const server = SERVER_KEYS ? !!SERVER_KEYS[k] : null;   // null = /health 로 아직 확인 못 헸다
+  return { personal, server };
+}
+
 function renderProviders(){
   document.getElementById("provList").innerHTML = Object.entries(PROVIDERS).map(([k,p])=>{
     const st = S.providers[k];
-    const badge = p.direct ? `<span class="chip ${p.flaky?"warn":"ok"}">${p.flaky?"직결 · 간헐 차단":"브라우저 직결 O"}</span>` : `<span class="chip bad">중계 필요</span>`;
+    const { personal, server } = providerState(k);
+    const mode = S.relay.url ? `<span class="chip ok">중계 경유</span>` : `<span class="chip warn">직결</span>`;
+    const keyChip = personal ? `<span class="chip ok">개인 키</span>`
+                  : server === true ? `<span class="chip ok">서버 키</span>`
+                  : server === false ? `<span class="chip bad">키 없음</span>`
+                  : (S.relay.url ? `<span class="chip warn">서버 키 확인 전</span>` : `<span class="chip bad">키 없음</span>`);
     const dl = [...new Set([...(p.free||[]), ...((st.models)||[])])];
     return `<div class="card" style="background:#0b1017">
-      <div class="row" style="justify-content:space-between"><strong style="font-size:13.5px">${esc(p.label)}</strong>${badge}</div>
+      <div class="row" style="justify-content:space-between"><strong style="font-size:13.5px">${esc(p.label)}</strong><span class="row" style="gap:5px">${mode}${keyChip}</span></div>
       <div class="hint" style="margin:3px 0 0">${esc(p.note)} · ${esc(p.home)}</div>
       ${p.free ? `<div class="hint" style="margin:3px 0 0;color:#9fe3b3">무료 모델: ${p.free.map(m=>`<code>${esc(m)}</code>`).join(" · ")}</div>` : ""}
-      <label>API 키</label>
-      <input data-prov="${k}" class="kinput" type="password" placeholder="비워두면 이 참석자는 제외" value="${esc(st.key)}">
+      <label>개인 API 키 (선택 · 비우면 서버 키로 호출)</label>
+      <input data-prov="${k}" class="kinput" type="password" placeholder="비우면 서버에 등록된 키 사용" value="${esc(st.key)}">
       <div class="row" style="margin-top:7px">
         <button class="ghost" data-models="${k}">모델 목록 불러오기</button>
         <span class="hint" data-mlist="${k}">${st.models && st.models.length ? st.models.length + "개 확인됨" : ""}</span>
@@ -542,7 +583,7 @@ function renderPersonas(){
     return `<div class="persona">
       <span class="em">${p.emoji}</span>
       <div>
-        <div class="nm">${esc(p.name)} ${has?"":`<span class="chip bad">${pr.direct?"키 없음":"중계 필요"}</span>`}</div>
+        <div class="nm">${esc(p.name)} ${has?"":`<span class="chip bad">키 없음</span>`}</div>
         <div class="sub">${esc(pr.label)} · ${esc(p.model)}${risk?` <span class="chip warn">${esc(risk)}</span>`:""}</div>
         <input data-model="${p.id}" list="dl-${p.provider}" value="${esc(p.model)}" style="margin-top:5px;font-size:12.5px;padding:7px 9px">
       </div>
@@ -560,35 +601,38 @@ function renderPersonas(){
   sum.onchange = ()=>{ S.summary = sum.value; save(); };
 }
 
-/* ---------------- 진단 (공급자 단위) ---------------- */
+/* ---------------- 진단 (공급자 7곳 전부) ---------------- */
 async function runDiag(){
   const out = document.getElementById("diagOut");
-  const perProvider = new Map();
-  S.personas.filter(p=>p.on).forEach(p=>{ if(!perProvider.has(p.provider)) perProvider.set(p.provider, p); });
-  /* 키를 넣은 직결 공급자는 참석자를 꺼 두어도 진단 목록에 넣는다(중계 공급자는 켜 둔 것만). */
-  S.personas.forEach(p=>{
-    const pr = PROVIDERS[p.provider];
-    const ready = pr.direct && !!(S.providers[p.provider].key);
-    if(ready && !perProvider.has(p.provider)) perProvider.set(p.provider, p);
+  const list = Object.keys(PROVIDERS);
+  /* 공급자별 대표 참석자(없으면 기본 모델) — 꺼 둔 참석자도 진단에는 넣는다. */
+  const rep = {};
+  list.forEach(k=>{
+    rep[k] = S.personas.find(p=>p.provider === k) ||
+             { provider:k, model:(PROVIDERS[k].defaultModel || "gpt-3.5-turbo") };
   });
-  if(!perProvider.size){ out.innerHTML = `<p class="hint">켜 둔 참석자가 없습니다.</p>`; return; }
-  out.innerHTML = `<table class="diag">${[...perProvider.values()].map(p=>
-    `<tr><td>${esc(PROVIDERS[p.provider].label)}</td><td data-d="${p.provider}" class="hint">대기…</td></tr>`).join("")}</table>`;
-  for(const [prov, p] of perProvider){
+  out.innerHTML = `<table class="diag">${list.map(k=>
+    `<tr><td>${esc(PROVIDERS[k].label)}</td><td data-d="${k}" class="hint">대기…</td></tr>`).join("")}</table>`;
+  for(const prov of list){
     const cell = out.querySelector(`[data-d="${prov}"]`);
     cell.textContent = "확인 중…";
     const ep = endpointFor(prov);
+    const mode = ep ? (ep.relayed ? (ep.providerKey ? "중계·개인키" : "중계·서버키") : "직결") : "";
     if(!ep){
-      cell.innerHTML = `<span class="chip warn">미설정</span> ${PROVIDERS[prov].direct ? "키 없음" : "중계 미설정"}`;
+      cell.innerHTML = `<span class="chip warn">미설정</span> 중계 토큰도 개인 키도 없습니다`;
       continue;
     }
     try{
-      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000, tries: prov === "zai" ? 6 : 2 });
-      cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · 모델 응답 도착`;
+      const r = await callModel(prov, rep[prov].model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 30000, tries: prov === "zai" ? 3 : 1 });
+      cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · ${esc(rep[prov].model)} · ${mode}`;
     }catch(e){
-      if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 브라우저 CORS/네트워크 차단`;
-      else if(e.http) cell.innerHTML = `<span class="chip warn">HTTP ${e.http}</span> 도달은 됨 · ${esc(e.message).slice(0,70)}`;
-      else cell.innerHTML = `<span class="chip bad">실패</span> ${esc(e.message).slice(0,70)}`;
+      const msg = esc(String(e.message || "")).slice(0,90);
+      if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 중계기 미도달(주소·네트워크) · ${mode}`;
+      else if(e.http === 429) cell.innerHTML = `<span class="chip warn">도달 · 혼잡 429</span> ${msg} · ${mode}`;
+      else if(e.http === 503) cell.innerHTML = `<span class="chip warn">도달 · 서버 키 없음</span> ${mode}`;
+      else if(e.http === 401 || e.http === 403) cell.innerHTML = `<span class="chip warn">도달 · 키/토큰 문제(HTTP ${e.http})</span> ${msg} · ${mode}`;
+      else if(e.http) cell.innerHTML = `<span class="chip warn">도달 · HTTP ${e.http}</span> ${msg} · ${mode}`;
+      else cell.innerHTML = `<span class="chip bad">실패</span> ${msg} · ${mode}`;
     }
   }
 }
@@ -656,8 +700,19 @@ document.getElementById("btnWipe").onclick = ()=>{
   localStorage.removeItem(LS_KEY); S = load(); renderWho(); renderProviders(); renderPersonas(); toast("초기화됨");
 };
 document.getElementById("btnDemo").onclick = ()=>{ location.href = location.pathname + "?demo=1"; };
-document.getElementById("relayUrl").oninput = e=>{ S.relay.url = e.target.value.trim(); save(); renderWho(); };
-document.getElementById("relayToken").oninput = e=>{ S.relay.token = e.target.value.trim(); save(); };
+document.getElementById("relayUrl").oninput = e=>{ S.relay.url = e.target.value.trim(); save(); SERVER_KEYS = null; renderWho(); };
+document.getElementById("relayToken").oninput = e=>{ S.relay.token = e.target.value.trim(); save(); SERVER_KEYS = null; renderWho(); };
+document.getElementById("btnHealth").onclick = async ()=>{
+  const el = document.getElementById("healthState");
+  el.textContent = "확인 중…";
+  const keys = await loadServerKeys(false);
+  if(!keys){ el.innerHTML = `<span class="chip bad">응답 없음</span> 중계 주소·토큰을 확인하세요`; renderWho(); return; }
+  const on = Object.entries(keys).filter(([,v])=>v).map(([k])=>PROVIDERS[k]?PROVIDERS[k].label:k);
+  el.innerHTML = `<span class="chip ok">중계 연결됨</span> ` + (on.length ? "서버 키: " + on.join(" · ") : "서버 키 없음 — 2번에 개인 키를 넣으세요");
+  renderWho();
+};
+/* 페이지를 열면 서버 키 상태를 한 번 확인해 두다(실패해도 동작은 그대로) */
+loadServerKeys(true).then(()=>{ renderWho(); });
 
 renderWho();
 if(DEMO){

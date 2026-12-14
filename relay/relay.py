@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """
-AI 회의실 중계기 (relay) — 0원 · 0의존성 · 메모리 15MB 수준
+AI 회의실 중계기 (relay) — 0원 · 0의존성(표준 라이브러리만) · 유휴 RSS 약 22MB
 
-브라우저에서 CORS로 막히는 API(NVIDIA NIM, HASA, LG K-EXAONE)를 대신 호출한다.
-키는 이 서버(환경변수)에만 있고 브라우저로 내려가지 않는다.
+브라우저에서 CORS로 막히거나 불안정한 AI API를 대신 호출한다.
+키는 ① 요청 헤더 X-Provider-Key(브라우저가 그 요청에만 실어 보낸 개인 키) 또는
+     ② 서버 환경변수(/etc/ai-relay/relay.env) 순서로 쓰고, 브라우저로 내려보내지 않는다.
+
+지원 경로(모두 OpenAI 호환 /chat/completions · /models):
+    /zai  /gemini  /groq  /openrouter  /nvidia  /hasa  /exaone
+예) POST /zai/chat/completions   (Authorization: Bearer <RELAY_TOKEN>)
 
 실행 예 (오라클 1GB 서버):
     export RELAY_TOKEN='아무거나-길게'
-    export NVIDIA_API_KEY='nvapi-...'
-    export HASA_API_KEY='sk-dev-...'
-    export EXAONE_API_KEY='sk-...'
+    export ZAI_API_KEY='...'
+    export GEMINI_API_KEY='...'
+    export GROQ_API_KEY='...'
+    export OPENROUTER_API_KEY='...'
+    export NVIDIA_API_KEY='...'
+    export HASA_API_KEY='...'
+    export EXAONE_API_KEY='...'
     export ALLOW_ORIGIN='https://jongdary2.github.io'   # 또는 *
     python3 relay.py 8890
 
-회의실 설정의 '중계 주소'에 http://서버:8890 을, '중계 토큰'에 RELAY_TOKEN을 넣는다.
-공개로 열 때는 cloudflared 퀵터널 같은 https 주소를 쓰는 편이 안전하다.
+상태 확인: GET /health (같은 토큰 필요) → 어떤 공급자 키가 서버에 있는지 boolean만 알려준다.
 """
 import json
 import os
@@ -23,21 +31,50 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+VERSION = "2.0"
+
+# 경로 이름 → 업스트림. env 는 서버 환경변수 이름(값이 없으면 빈 문자열).
 UPSTREAM = {
-    "nvidia": {"base": "https://integrate.api.nvidia.com/v1", "key": os.environ.get("NVIDIA_API_KEY", "")},
-    "hasa":   {"base": "https://open.hasa.re.kr/v1",          "key": os.environ.get("HASA_API_KEY", "")},
-    "exaone": {"base": "https://api.exaone.ai/v1",            "key": os.environ.get("EXAONE_API_KEY", "")},
-    # zai는 서버 키가 없어도 된다. 브라우저가 X-Provider-Key 로 자기 키를 실어 보내면 그 키로 대신 부른다
-    # (Z.ai는 프리플라이트 CORS를 간헐적으로 빠뜨려 브라우저 직결이 자주 막힌다).
-    "zai":    {"base": "https://api.z.ai/api/paas/v4",        "key": os.environ.get("ZAI_API_KEY", ""), "passthrough": True},
+    "zai":        {"base": "https://api.z.ai/api/paas/v4",
+                   "env": "ZAI_API_KEY"},
+    "gemini":     {"base": "https://generativelanguage.googleapis.com/v1beta/openai",
+                   "env": "GEMINI_API_KEY"},
+    "groq":       {"base": "https://api.groq.com/openai/v1",
+                   "env": "GROQ_API_KEY"},
+    "openrouter": {"base": "https://openrouter.ai/api/v1",
+                   "env": "OPENROUTER_API_KEY",
+                   "headers": {"HTTP-Referer": "https://jongdary2.github.io",
+                               "X-Title": "AI Meeting Room"}},
+    "nvidia":     {"base": "https://integrate.api.nvidia.com/v1",
+                   "env": "NVIDIA_API_KEY"},
+    "hasa":       {"base": "https://open.hasa.re.kr/v1",
+                   "env": "HASA_API_KEY"},
+    "exaone":     {"base": "https://api.exaone.ai/v1",
+                   "env": "EXAONE_API_KEY"},
 }
+# 자주 틀리는 경로 이름 별칭
+ALIASES = {
+    "open-router": "openrouter",
+    "open_router": "openrouter",
+    "google": "gemini",
+    "k-exaone": "exaone",
+    "lg-exaone": "exaone",
+    "openaiservicehub": "hasa",
+    "ai-service-hub": "hasa",
+}
+
 RELAY_TOKEN = os.environ.get("RELAY_TOKEN", "")
 ALLOW_ORIGIN = os.environ.get("ALLOW_ORIGIN", "*")
 TIMEOUT = int(os.environ.get("UPSTREAM_TIMEOUT", "90"))
 
 
+def server_key(prov):
+    """서버 환경변수에 설정된 키(없으면 \"\"). 값은 절대 출력하지 않는다."""
+    return (os.environ.get(UPSTREAM[prov]["env"], "") or "").strip()
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "ai-relay/1.0"
+    server_version = "ai-relay/" + VERSION
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # 조용히
@@ -83,44 +120,57 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else None
         if not self._authed():
             return self.reply(401, {"error": {"message": "relay token 필요"}})
-        parts = [p for p in self.path.split("?")[0].split("/") if p]
-        if not parts or parts[0] not in UPSTREAM:
-            return self.reply(404, {"error": {"message": "지원하지 않는 경로. /{nvidia|hasa|exaone}/... 형태로 호출하세요."}})
-        prov = parts[0]
-        rest = "/".join(parts[1:]) or "models"
+
+        path, _, query = self.path.partition("?")
+        parts = [p for p in path.split("/") if p]
+        head = (parts[0] if parts else "").lower()
+        head = ALIASES.get(head, head)
+
+        if head == "health" or (not parts and method == "GET"):
+            provs = {p: bool(server_key(p)) for p in UPSTREAM}
+            return self.reply(200, {"ok": True, "service": "ai-relay", "version": VERSION,
+                                    "providers": provs,
+                                    "serverKeys": sum(1 for v in provs.values() if v)})
+        if head not in UPSTREAM:
+            return self.reply(404, {"error": {"message": "지원하지 않는 경로. /{%s}/... 형태로 호출하세요."
+                                              % "|".join(UPSTREAM)}})
+
+        prov = head
         up = UPSTREAM[prov]
-        # 패스스루: 브라우저가 X-Provider-Key 를 보냈으면 그 키를 쓴다(키는 서버에 저장되지 않는다).
-        upstream_key = up["key"]
-        if up.get("passthrough"):
-            upstream_key = (self.headers.get("X-Provider-Key") or "").strip() or up["key"]
+        rest = "/".join(parts[1:]) or "models"
+        # 키 우선순위: 브라우저가 이 요청에 실어 보낸 키 > 서버 환경변수. (어느 쪽도 없으면 503)
+        upstream_key = (self.headers.get("X-Provider-Key") or "").strip() or server_key(prov)
         if not upstream_key:
-            return self.reply(503, {"error": {"message": prov + " 키가 서버에 설정되지 않았습니다"}})
-        url = up["base"].rstrip("/") + "/" + rest
-        headers = {"Authorization": "Bearer " + upstream_key, "Content-Type": "application/json", "Accept": "application/json"}
+            return self.reply(503, {"error": {"message": prov + " 키가 서버에 설정되지 않았습니다"
+                                                           " (설정에서 개인 키를 넣으면 중계가 그 키로 대신 부릅니다)"}})
+
+        url = up["base"].rstrip("/") + "/" + rest + (("?" + query) if query else "")
+        headers = {"Authorization": "Bearer " + upstream_key,
+                   "Content-Type": "application/json",
+                   "Accept": "application/json"}
+        headers.update(up.get("headers") or {})
         req = urllib.request.Request(url, data=raw, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                data = r.read()
-                self.send_response(r.status)
-                self.cors()
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                return self.passthrough(r.status, r.read())
         except urllib.error.HTTPError as e:
-            data = e.read()
-            self.send_response(e.code)
-            self.cors()
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            return self.passthrough(e.code, e.read())
         except Exception as e:  # noqa: BLE001
-            self.reply(502, {"error": {"message": "upstream error: " + type(e).__name__}})
+            self.log_message("upstream %s error: %s", prov, type(e).__name__)
+            return self.reply(502, {"error": {"message": "upstream error: " + type(e).__name__}})
+
+    def passthrough(self, code, data):
+        self.send_response(code)
+        self.cors()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8890
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print("relay listening on :%d (allow-origin=%s)" % (port, ALLOW_ORIGIN), flush=True)
+    print("relay %s listening on :%d (allow-origin=%s, providers=%s)"
+          % (VERSION, port, ALLOW_ORIGIN, ",".join(UPSTREAM)), flush=True)
     srv.serve_forever()
