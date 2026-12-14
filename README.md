@@ -26,22 +26,49 @@ ai-meeting-room/
 6. `설정`에서 키 입력 → `모델 목록 불러오기`로 실제 모델 id를 확인 → 참석자별 모델을 고를 수 있습니다.
 7. `키 없이 화면 미리보기(데모)` — 키를 넣기 전에 `index.html?demo=1` 로 화면과 흐름을 먼저 확인.
 
-## 배포 (3분)
+## 배포 — 완료 (2026-12-15)
+
+| 항목 | 값 |
+|---|---|
+| 저장소 | https://github.com/jongdary2/ai-meeting-room (Public) |
+| 라이브 주소 | **https://jongdary2.github.io/ai-meeting-room/** (HTTP 200 확인) |
+| Pages 소스 | **`gh-pages` 브랜치 / (root)** — 내용은 `main`과 같습니다 |
+
+> **왜 gh-pages인가**: 이 저장소를 처리한 자동화 계정(Pickle GitHub App)에는 Pages API 권한이 없어
+> `POST/PUT /repos/.../pages`가 `403 Resource not accessible by integration`이었습니다.
+> 대신 `gh-pages` 브랜치를 만들자 GitHub이 Pages를 자동으로 켰고, 같은 주소로 서비스됩니다.
+> `main / (root)`로 맞추고 싶다면 저장소 → Settings → Pages → Source를 `main / (root)`로 한 번 바꾸면 됩니다.
+
+### 앞으로 수정할 때 (중요)
+
+`main`에만 푸시하면 **라이브에는 반영되지 않습니다.** 두 브랜치를 함께 올리세요.
 
 ```bash
-# 1) 새 저장소 (예: jongdary2/ai-meeting-room) 를 Public 으로 만든다
-# 2) 파일 올린다
-git init ai-meeting-room && cd ai-meeting-room
-# index.html 만 있어도 동작합니다
-git add index.html README.md
-git commit -m "AI 회의실 1단계"
-git branch -M main
-git remote add origin git@github.com:jongdary2/ai-meeting-room.git
-git push -u origin main
-# 3) GitHub → Settings → Pages → Source: Deploy from a branch → main / (root)
+git push origin main
+git push origin main:gh-pages
 ```
-주소: `https://jongdary2.github.io/ai-meeting-room/`
-(GitHub Pages 무료: 사이트당 1GB · 월 100GB 트래픽 · 파일 1개 100MB — 이 앱은 34KB라 전혀 부담 없음)
+
+(GitHub Pages 무료: 사이트당 1GB · 월 100GB 트래픽 · 파일 1개 100MB — 이 앱은 37KB라 전혀 부담 없음)
+
+## 실서비스 검증 기록 (2026-12-15 01:29 KST, 배포된 페이지에서 실측)
+
+`진단` 버튼으로 공급자별 1토큰 요청을 실제로 보낸 결과 — 가짜 키를 넣어 "도달/차단"만 구분했습니다.
+
+| 공급자 | 경로 | 결과 |
+|---|---|---|
+| Google Gemini | 직결 | `HTTP 400` 도달 · Please pass a valid API key |
+| Groq | 직결 | `HTTP 401` 도달 · Invalid API Key |
+| OpenRouter | 직결 | `HTTP 401` 도달 · Missing Authentication header |
+| NVIDIA NIM | 중계 | `HTTP 401` 도달 · Invalid JWT serialization (엔비디아가 직접 준 응답) |
+| Open AI Service Hub | 중계 | `HTTP 503` 도달 · hasa 키가 서버에 설정되지 않았습니다 |
+| LG K-EXAONE | 중계 | `HTTP 503` 도달 · exaone 키가 서버에 설정되지 않았습니다 |
+
+→ 직결 4곳·중계 3곳 모두 `차단(CORS)`이 아니라 **도달**했습니다.
+→ 중계 경로는 페이지 → `https://…trycloudflare.com` → 오라클 중계기 → 업스트림까지 이어진 것이 확인됩니다
+  (NVIDIA 응답이 엔비디아 자체 문구로 돌아옴).
+→ 실제 "정상 응답"은 각 공급자 키를 넣은 뒤 확인됩니다.
+
+스크린샷: `preview/04-실서비스-진단-직결4+중계3.png` · `preview/05-실서비스-중계-엔비디아-실응답.png` · `preview/06-실서비스-회의-데모.png`
 
 ## 처음 한 번만 하는 설정
 
