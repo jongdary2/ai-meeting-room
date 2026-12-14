@@ -244,7 +244,7 @@ const DEFAULT_PERSONAS = [
   { id:"p09", emoji:"🧠", name:"울트라 추론",    provider:"openrouter", model:"nvidia/nemotron-3-ultra-550b-a55b:free", role:"깊게 따진다. 가정과 결론의 근거를 분리한다.", on:false },
   { id:"p10", emoji:"🛠️", name:"엔비디아 NIM",   provider:"nvidia",     model:"nvidia/nemotron-3.5-super-vl-120b-a12b", role:"보조 의견. 중계가 켜져 있을 때만 참석.", on:false },
   { id:"p11", emoji:"🇰🇷", name:"HASA 큐웬",     provider:"hasa",       model:"qwen3-coder",           role:"국내 공공 AI 관점. 코드·문서 실무.", on:false },
-  { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone_v2.5",         role:"한국어 뉘앙스·공문체 검토.", on:false },
+  { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone",              role:"한국어 뉘앙스·공문체 검토. 추론형이라 답이 느리다.", on:false },
   /* Z.ai — 무료 Flash 모델(glm-4.7-flash). OpenRouter 경유 GLM(p05)과 별개로 Z.ai에 바로 붙는다(중계 경유). */
   { id:"p13", emoji:"⚡", name:"GLM 플래시",     provider:"zai",        model:"glm-4.7-flash",         role:"실행 속도·핵심 요약 담당. 복잡한 안건을 바로 실행 단계로 정리한다.", on:true }
 ];
@@ -360,6 +360,13 @@ async function callModel(provider, model, system, user, opt={}){
   };
   /* Z.ai 무료 Flash는 사고 과정(thinking)을 끄면 빠르고, max_tokens를 사고에 쓰지 않는다. */
   if(provider === "zai") body.thinking = { type:"disabled" };
+  /* K-EXAONE은 사고를 끌 수 없는 추론형이고 max_tokens에 사고 토큰이 포함된다(공식 문서 docs.exaone.ai).
+     기본 700으로 보내면 사고만 하다 content가 빈 채 끝난다(2026-12-15 실측) → 추론 강도를 low로 낮추고 한도를 넉넉히 준다.
+     진단 핑(maxTokens 8)처럼 아주 작은 요청은 그대로 둔다. */
+  if(provider === "exaone"){
+    body.reasoning_effort = "low";
+    if(!opt.maxTokens || opt.maxTokens > 64) body.max_tokens = Math.max(body.max_tokens, 2500);
+  }
   /* 중계 경유라 프리플라이트 문제는 없지만, Z.ai 무료 모델은 혼잡 429가 잦아 조금 더 참는다. */
   const tries = opt.tries || (provider === "zai" ? 4 : 2);
   const t0 = performance.now();
