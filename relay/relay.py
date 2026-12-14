@@ -75,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_any("POST")
 
     def handle_any(self, method):
+        # 본문을 먼저 끝까지 읽는다: 거부 응답 뒤에 본문이 남으면 다음 요청으로 오인된다(keep-alive)
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else None
         if not self._authed():
             return self.reply(401, {"error": {"message": "relay token 필요"}})
         parts = [p for p in self.path.split("?")[0].split("/") if p]
@@ -86,8 +89,6 @@ class Handler(BaseHTTPRequestHandler):
         if not up["key"]:
             return self.reply(503, {"error": {"message": prov + " 키가 서버에 설정되지 않았습니다"}})
         url = up["base"].rstrip("/") + "/" + rest
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else None
         headers = {"Authorization": "Bearer " + up["key"], "Content-Type": "application/json", "Accept": "application/json"}
         req = urllib.request.Request(url, data=raw, headers=headers, method=method)
         try:

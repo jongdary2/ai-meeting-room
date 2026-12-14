@@ -83,21 +83,37 @@ git push -u origin main
 기본값은 1·3·4·5·6·7·8 = **7명 ON**. 나머지는 설정에서 켜면 됩니다.
 엔비디아·GLM 모델은 **OpenRouter 무료 모델로도 들어와 있어서**, 중계 없이도 9명까지 늘릴 수 있습니다.
 
-## 중계가 필요한 3곳 (선택)
+## 중계가 필요한 3곳 — 이미 켜 둠 (오라클 1호기)
 
-브라우저에서 막히는 API는 `relay/relay.py`(표준 라이브러리만, 유휴 RSS 약 22MB)로 대신 부릅니다.
-키는 서버 환경변수에만 있고 브라우저로 내려가지 않습니다.
+브라우저에서 막히는 API(NVIDIA NIM · HASA · LG K-EXAONE)는 오라클 1호기의 초경량 중계기
+(`relay/relay.py`, 표준 라이브러리만 · 유휴 RSS 약 22MB)가 대신 부릅니다.
+키는 서버 환경변수(`/etc/ai-relay/relay.env`, root:ubuntu 0640)에만 있고 브라우저로 내려가지 않습니다.
+
+| 항목 | 값 |
+|---|---|
+| 중계 HTTPS 주소 | `https://vector-tracker-openings-browse.trycloudflare.com` |
+| 인증 | `Authorization: Bearer <중계 토큰>` (없으면 401) |
+| 허용 오리진 | `https://jongdary2.github.io` |
+| 서버 | 오라클 1호기 `168.107.24.17` (VM.Standard.E2.1.Micro · Ubuntu 24.04 · RAM 1GB) |
+| 서비스 | `ai-relay.service`(중계) + `ai-relay-tunnel.service`(cloudflared) + `ai-relay-url.timer`(주소 기록) |
+
+`설정 → 중계 주소`에 위 주소를, `중계 토큰`에 발급받은 토큰을 넣으면
+NVIDIA NIM · HASA 큐웬 · 엑사원 참석자까지 켜집니다. (중계 주소는 기본값으로도 들어 있습니다.)
+
+### 서버 관리 명령
 
 ```bash
-export RELAY_TOKEN='길고-랜덤한-문자열'
-export NVIDIA_API_KEY='...'
-export HASA_API_KEY='...'
-export EXAONE_API_KEY='...'
-export ALLOW_ORIGIN='https://jongdary2.github.io'
-python3 relay.py 8890
+cat ~/ai-relay/public-url.txt              # 지금 쓰는 터널 주소(재시작하면 바뀜)
+sudo systemctl status ai-relay ai-relay-tunnel
+sudo journalctl -u ai-relay -n 50
+sudo systemctl restart ai-relay-tunnel     # 재시작하면 주소가 바뀐다
+sudo nano /etc/ai-relay/relay.env          # NVIDIA_API_KEY / HASA_API_KEY / EXAONE_API_KEY 채우기
+sudo systemctl restart ai-relay            # 키를 채운 뒤
 ```
-그리고 회의실 `설정 → 중계 주소`에 `https://<공개주소>` , `중계 토큰`에 `RELAY_TOKEN`을 넣습니다.
-공개로 열 때는 `http://IP:8890`보다 cloudflared 퀵터널 같은 https 주소가 안전합니다.
+
+**퀵터널 주의**: `trycloudflare.com` 주소는 cloudflared가 재시작하면 바뀝니다(주소는 `public-url.txt`에 자동 기록).
+바뀌면 ① 이 문서의 표 ② `index.html`의 `DEFAULT_RELAY_URL` 두 곳을 새 주소로 고쳐 푸시하세요.
+고정 주소가 필요하면 Cloudflare 계정 + 도메인으로 named tunnel을 만들어 `ai-relay-tunnel.service`를 그 터널로 바꾸면 됩니다.
 
 ## 알려진 한계
 

@@ -149,7 +149,7 @@
     <h2>2. 중계 서버 (선택)</h2>
     <p class="hint" style="margin:0 0 6px">브라우저에서 막히는 API(엔비디아·HASA·엑사원)는 중계 주소를 넣어야 호출됩니다. 없으면 해당 참석자는 건너뜁니다.</p>
     <label>중계 주소</label><input id="relayUrl" placeholder="https://example.com (비우면 미사용)">
-    <label>중계 토큰</label><input id="relayToken" type="password" placeholder="비우면 미사용">
+    <label>중계 토큰</label><input id="relayToken" type="password" placeholder="서버에서 발급한 중계 토큰">
 
     <h2>3. 회의 참석자</h2>
     <div id="personaList"></div>
@@ -194,6 +194,9 @@
    ============================================================ */
 const LS_KEY = "aimr.v1";
 const DEMO = new URLSearchParams(location.search).has("demo");
+/* 중계 서버(오라클 1호기 + cloudflared) 기본 주소. 설정에서 바꿀 수 있다.
+   퀵터널은 재시작 때 주소가 바뀌므로, 바뀌면 이 줄과 README를 함께 고친다. */
+const DEFAULT_RELAY_URL = "https://vector-tracker-openings-browse.trycloudflare.com";
 const DEMO_TEXT = [
   "요약하면 이번 하락은 ① 신규 유입 감소 ② 객단가 하락 두 갈래로 보입니다.\n· 먼저 주간 유입수를 확인하세요.\n· 다음으로 상위 5개 상품의 판매량 변화를 보세요.\n· 재고가 묶인 품목은 할인보다 번들로 처리하는 편이 낫습니다.",
   "저는 비판적으로 보겠습니다. 20% 하락이 실제 하락인지, 비교 기준(지난주·작년 동주)이 바뀐 건 아닌지 먼저 확인해야 합니다. 데이터 없이 대응부터 정하면 재고만 쌓입니다.",
@@ -236,7 +239,7 @@ function load(){
   s.providers = s.providers || {};
   for(const k of Object.keys(PROVIDERS)) s.providers[k] = Object.assign({key:"", models:[]}, s.providers[k] || {});
   s.personas = Array.isArray(s.personas) && s.personas.length ? s.personas : DEFAULT_PERSONAS.map(p=>({...p}));
-  s.relay = Object.assign({url:"", token:""}, s.relay || {});
+  s.relay = Object.assign({url:DEFAULT_RELAY_URL, token:""}, s.relay || {});
   s.summary = s.summary || "p01";
   s.history = Array.isArray(s.history) ? s.history : [];
   s.usage = Object.assign({}, s.usage || {});   // {provider:{date,count}}
