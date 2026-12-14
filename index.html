@@ -208,7 +208,8 @@ const PROVIDERS = {
   gemini:     { label:"Google Gemini",  base:"https://generativelanguage.googleapis.com/v1beta/openai", direct:true,  home:"aistudio.google.com", note:"무료: 분당 15회·일 수백회 수준" },
   groq:       { label:"Groq",           base:"https://api.groq.com/openai/v1",                        direct:true,  home:"console.groq.com",   note:"무료: 분당 10회·일 100회(모델별)" },
   openrouter: { label:"OpenRouter",     base:"https://openrouter.ai/api/v1",                          direct:true,  home:"openrouter.ai",      note:"무료 모델은 :free 표기, 일 50회" },
-  zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          direct:true,  home:"z.ai",               note:"무료 한도는 계정 정책 따름" },
+  zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          direct:true,  home:"z.ai",               note:"무료: glm-4.7-flash · glm-4.5-flash · glm-4.6v-flash (다른 GLM은 유료)",
+                free:["glm-4.7-flash","glm-4.5-flash","glm-4.6v-flash"], defaultModel:"glm-4.7-flash" },
   nvidia:     { label:"NVIDIA NIM",     base:"https://integrate.api.nvidia.com/v1",                   direct:false, home:"build.nvidia.com",   note:"브라우저 차단 → 중계 필요" },
   hasa:       { label:"Open AI Service Hub", base:"https://open.hasa.re.kr/v1",                       direct:false, home:"open.hasa.re.kr",    note:"브라우저 차단 → 중계 필요" },
   exaone:     { label:"LG K-EXAONE",    base:"https://api.exaone.ai/v1",                              direct:false, home:"docs.exaone.ai",     note:"브라우저 차단 → 중계 필요" }
@@ -227,7 +228,9 @@ const DEFAULT_PERSONAS = [
   { id:"p09", emoji:"🧠", name:"울트라 추론",    provider:"openrouter", model:"nvidia/nemotron-3-ultra-550b-a55b:free", role:"깊게 따진다. 가정과 결론의 근거를 분리한다.", on:false },
   { id:"p10", emoji:"🛠️", name:"엔비디아 NIM",   provider:"nvidia",     model:"nvidia/nemotron-3.5-super-vl-120b-a12b", role:"보조 의견. 중계가 켜져 있을 때만 참석.", on:false },
   { id:"p11", emoji:"🇰🇷", name:"HASA 큐웬",     provider:"hasa",       model:"qwen3-coder",           role:"국내 공공 AI 관점. 코드·문서 실무.", on:false },
-  { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone_v2.5",         role:"한국어 뉘앙스·공문체 검토.", on:false }
+  { id:"p12", emoji:"🇰🇷", name:"엑사원",        provider:"exaone",     model:"k-exaone_v2.5",         role:"한국어 뉘앙스·공문체 검토.", on:false },
+  /* Z.ai 직결 — 무료 Flash 모델(glm-4.7-flash). OpenRouter 경유 GLM(p05)과 별개로 Z.ai에 바로 붙는다. */
+  { id:"p13", emoji:"⚡", name:"GLM 플래시",     provider:"zai",        model:"glm-4.7-flash",         role:"실행 속도·핵심 요약 담당. 복잡한 안건을 바로 실행 단계로 정리한다.", on:true }
 ];
 
 let S = load();
@@ -239,6 +242,13 @@ function load(){
   s.providers = s.providers || {};
   for(const k of Object.keys(PROVIDERS)) s.providers[k] = Object.assign({key:"", models:[]}, s.providers[k] || {});
   s.personas = Array.isArray(s.personas) && s.personas.length ? s.personas : DEFAULT_PERSONAS.map(p=>({...p}));
+  /* 이미 저장된 설정(localStorage·가져온 JSON)에도 나중에 추가된 기본 참석자를 채워 넣는다.
+     저장된 목록을 그대로 덮어쓰면 새로 추가한 참석자(p13 GLM 플래시 등)가 영영 안 보이기 때문. */
+  if(raw){
+    const have = new Set(s.personas.map(p=>p.id));
+    DEFAULT_PERSONAS.forEach(d=>{ if(!have.has(d.id)) s.personas.push({...d}); });
+  }
+  s.ver = 2;
   s.relay = Object.assign({url:DEFAULT_RELAY_URL, token:""}, s.relay || {});
   s.summary = s.summary || "p01";
   s.history = Array.isArray(s.history) ? s.history : [];
@@ -288,6 +298,8 @@ function readError(data, text, status){
   return String(m).replace(/^\[|\]$/g, "").trim();
 }
 
+const sleep = ms => new Promise(r=>setTimeout(r, ms));
+
 async function callModel(provider, model, system, user, opt={}){
   if(DEMO){
     await new Promise(r=>setTimeout(r, 400 + Math.random()*900));
@@ -296,36 +308,50 @@ async function callModel(provider, model, system, user, opt={}){
   }
   const ep = endpointFor(provider);
   if(!ep) throw new Error(ep === null && !S.providers[provider].key && PROVIDERS[provider].direct ? "키 없음" : "중계 미설정");
-  const ctrl = new AbortController();
   const timeoutMs = opt.timeoutMs || 60000;
-  const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
+  const headers = { "Content-Type":"application/json" };
+  if(ep.auth) headers.Authorization = "Bearer " + ep.auth;
+  if(provider === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "AI Meeting Room"; }
+  const body = {
+    model,
+    messages: [ system ? {role:"system", content:system} : null, {role:"user", content:user} ].filter(Boolean),
+    max_tokens: opt.maxTokens || 700,
+    temperature: opt.temperature == null ? 0.6 : opt.temperature,
+    stream:false
+  };
+  /* Z.ai 무료 Flash는 사고 과정(thinking)을 끄면 빠르고, max_tokens를 사고에 쓰지 않는다. */
+  if(provider === "zai") body.thinking = { type:"disabled" };
+  const tries = opt.tries || 3;
   const t0 = performance.now();
-  try{
-    const headers = { "Content-Type":"application/json" };
-    if(ep.auth) headers.Authorization = "Bearer " + ep.auth;
-    if(provider === "openrouter"){ headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "AI Meeting Room"; }
-    const body = {
-      model,
-      messages: [ system ? {role:"system", content:system} : null, {role:"user", content:user} ].filter(Boolean),
-      max_tokens: opt.maxTokens || 700,
-      temperature: opt.temperature == null ? 0.6 : opt.temperature,
-      stream:false
-    };
-    const res = await fetch(ep.base + "/chat/completions", { method:"POST", headers, body: JSON.stringify(body), signal: ctrl.signal });
-    const text = await res.text();
-    let data = null; try{ data = JSON.parse(text); }catch(e){}
-    const ms = Math.round(performance.now() - t0);
-    if(!res.ok){
-      const err = new Error(readError(data, text, res.status));
-      err.http = res.status; err.ms = ms; throw err;
-    }
-    const content = data?.choices?.[0]?.message?.content ?? "";
-    return { content: (typeof content === "string" ? content : JSON.stringify(content)), ms, usage: data?.usage || null };
-  }catch(e){
-    if(e.name === "AbortError"){ const err = new Error("응답 시간 초과(" + Math.round(timeoutMs/1000) + "초)"); err.ms = Math.round(performance.now()-t0); throw err; }
-    if(e instanceof TypeError){ const err = new Error("브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); err.ms = Math.round(performance.now()-t0); throw err; }
-    throw e;
-  }finally{ clearTimeout(timer); }
+  let last = null;
+  for(let attempt = 1; attempt <= tries; attempt++){
+    const ctrl = new AbortController();
+    const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
+    try{
+      const res = await fetch(ep.base + "/chat/completions", { method:"POST", headers, body: JSON.stringify(body), signal: ctrl.signal });
+      const text = await res.text();
+      let data = null; try{ data = JSON.parse(text); }catch(e){}
+      if(!res.ok){
+        const err = new Error(readError(data, text, res.status));
+        err.http = res.status; err.ms = Math.round(performance.now()-t0); throw err;
+      }
+      const content = data?.choices?.[0]?.message?.content ?? "";
+      const ms = Math.round(performance.now() - t0);
+      return { content: (typeof content === "string" ? content : JSON.stringify(content)), ms, usage: data?.usage || null, attempt };
+    }catch(e){
+      let err = e;
+      if(e.name === "AbortError"){ err = new Error("응답 시간 초과(" + Math.round(timeoutMs/1000) + "초)"); }
+      else if(e instanceof TypeError){ err = new Error("브라우저에서 차단됨 (CORS 또는 네트워크). 중계 설정이 필요합니다."); }
+      if(err.ms == null) err.ms = Math.round(performance.now()-t0);
+      last = err;
+      /* 429(무료 한도·혼잡)·5xx는 잠시 뒤 한 번 더 보낸다. */
+      const retryable = err.http === 429 || (err.http >= 500 && err.http < 600);
+      if(attempt < tries && retryable){ await sleep(attempt === 1 ? 1500 : 4000); continue; }
+      if(err.http === 429 && !/혼잡|한도/.test(err.message)) err.message += " · 무료 한도/혼잡 — 잠시 뒤 다시";
+      throw err;
+    }finally{ clearTimeout(timer); }
+  }
+  throw last;
 }
 
 /* ---------------- 회의 ---------------- */
@@ -397,7 +423,7 @@ async function ask(){
     const tokens = r.usage ? `${(r.usage.prompt_tokens||0)+ (r.usage.completion_tokens||0)}토큰` : "";
     if(r.ok){
       el.innerHTML = `<div class="head">${r.p.emoji} ${esc(r.p.name)} <span class="chip ok">성공</span></div>
-        <div class="meta"><span class="chip">${esc(PROVIDERS[r.p.provider].label)}</span><span>${esc(r.p.model)}</span><span>${r.ms}ms</span><span>${tokens}</span></div>
+        <div class="meta"><span class="chip">${esc(PROVIDERS[r.p.provider].label)}</span><span>${esc(r.p.model)}</span><span>${r.ms}ms</span><span>${tokens}</span>${r.attempt>1?`<span class="chip warn">재시도 ${r.attempt-1}회</span>`:""}</div>
         <div class="body">${md(r.content)}</div>`;
     }else{
       el.innerHTML = `<div class="head">${r.p.emoji} ${esc(r.p.name)} <span class="chip bad">실패</span></div>
@@ -447,20 +473,30 @@ function renderUsage(){
   if(el) el.textContent = "무료 모델 전용 · 오늘 호출 " + (parts.length ? parts.join(" · ") : "0회");
 }
 
+function paidRisk(provider, model){
+  const p = PROVIDERS[provider];
+  if(!p) return "";
+  if(p.free && !p.free.includes(model)) return "무료 목록에 없는 모델 — 유료 과금될 수 있음";
+  if(provider === "openrouter" && !/:free$/.test(model)) return "OpenRouter 유료 모델 — `:free` 모델 권장";
+  return "";
+}
+
 function renderProviders(){
   document.getElementById("provList").innerHTML = Object.entries(PROVIDERS).map(([k,p])=>{
     const st = S.providers[k];
     const badge = p.direct ? `<span class="chip ok">브라우저 직결 O</span>` : `<span class="chip bad">중계 필요</span>`;
+    const dl = [...new Set([...(p.free||[]), ...((st.models)||[])])];
     return `<div class="card" style="background:#0b1017">
       <div class="row" style="justify-content:space-between"><strong style="font-size:13.5px">${esc(p.label)}</strong>${badge}</div>
       <div class="hint" style="margin:3px 0 0">${esc(p.note)} · ${esc(p.home)}</div>
+      ${p.free ? `<div class="hint" style="margin:3px 0 0;color:#9fe3b3">무료 모델: ${p.free.map(m=>`<code>${esc(m)}</code>`).join(" · ")}</div>` : ""}
       <label>API 키</label>
       <input data-prov="${k}" class="kinput" type="password" placeholder="비워두면 이 참석자는 제외" value="${esc(st.key)}">
       <div class="row" style="margin-top:7px">
         <button class="ghost" data-models="${k}">모델 목록 불러오기</button>
         <span class="hint" data-mlist="${k}">${st.models && st.models.length ? st.models.length + "개 확인됨" : ""}</span>
       </div>
-      <datalist id="dl-${k}">${(st.models||[]).map(m=>`<option value="${esc(m)}">`).join("")}</datalist>
+      <datalist id="dl-${k}">${dl.map(m=>`<option value="${esc(m)}">`).join("")}</datalist>
     </div>`;
   }).join("");
   document.querySelectorAll(".kinput").forEach(inp=>{
@@ -483,7 +519,8 @@ async function loadModels(provider, btn){
     const data = await res.json();
     const ids = (data.data || data.models || []).map(m=>m.id || m.name).filter(Boolean);
     if(!ids.length) throw new Error("목록이 비었습니다");
-    S.providers[provider].models = ids.slice(0, 200); save(); renderProviders();
+    /* 무료 모델은 목록에 안 나오는 경우가 있다(Z.ai /models에 glm-4.7-flash 없음). 무료 목록을 앞에 둔다. */
+    S.providers[provider].models = [...new Set([...(p.free||[]), ...ids])].slice(0, 200); save(); renderProviders();
     toast(ids.length + "개 모델 확인");
   }catch(e){ toast("실패: " + e.message.slice(0, 40)); }
   finally{ btn.textContent = old; }
@@ -494,11 +531,12 @@ function renderPersonas(){
     const pr = PROVIDERS[p.provider];
     const dl = (S.providers[p.provider].models||[]);
     const has = endpointFor(p.provider);
+    const risk = paidRisk(p.provider, p.model);
     return `<div class="persona">
       <span class="em">${p.emoji}</span>
       <div>
         <div class="nm">${esc(p.name)} ${has?"":`<span class="chip bad">${pr.direct?"키 없음":"중계 필요"}</span>`}</div>
-        <div class="sub">${esc(pr.label)} · ${esc(p.model)}</div>
+        <div class="sub">${esc(pr.label)} · ${esc(p.model)}${risk?` <span class="chip warn">${esc(risk)}</span>`:""}</div>
         <input data-model="${p.id}" list="dl-${p.provider}" value="${esc(p.model)}" style="margin-top:5px;font-size:12.5px;padding:7px 9px">
       </div>
       <button class="toggle ${p.on?"on":""}" data-tog="${p.id}" aria-label="참석 토글"></button>
@@ -520,6 +558,12 @@ async function runDiag(){
   const out = document.getElementById("diagOut");
   const perProvider = new Map();
   S.personas.filter(p=>p.on).forEach(p=>{ if(!perProvider.has(p.provider)) perProvider.set(p.provider, p); });
+  /* 키를 넣었거나 중계가 켜진 공급자는 참석자를 꺼 두어도 진단 목록에 넣는다. */
+  S.personas.forEach(p=>{
+    const pr = PROVIDERS[p.provider];
+    const ready = pr.direct ? !!(S.providers[p.provider].key) : !!(S.relay.url);
+    if(ready && !perProvider.has(p.provider)) perProvider.set(p.provider, p);
+  });
   if(!perProvider.size){ out.innerHTML = `<p class="hint">켜 둔 참석자가 없습니다.</p>`; return; }
   out.innerHTML = `<table class="diag">${[...perProvider.values()].map(p=>
     `<tr><td>${esc(PROVIDERS[p.provider].label)}</td><td data-d="${p.provider}" class="hint">대기…</td></tr>`).join("")}</table>`;
@@ -532,7 +576,7 @@ async function runDiag(){
       continue;
     }
     try{
-      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000 });
+      const r = await callModel(prov, p.model, "", "ping. reply with 'ok'.", { maxTokens: 8, timeoutMs: 25000, tries: 2 });
       cell.innerHTML = `<span class="chip ok">정상</span> ${r.ms}ms · 모델 응답 도착`;
     }catch(e){
       if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 브라우저 CORS/네트워크 차단`;
