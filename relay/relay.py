@@ -147,7 +147,9 @@ class Handler(BaseHTTPRequestHandler):
         url = up["base"].rstrip("/") + "/" + rest + (("?" + query) if query else "")
         headers = {"Authorization": "Bearer " + upstream_key,
                    "Content-Type": "application/json",
-                   "Accept": "application/json"}
+                   "Accept": "application/json",
+                   # Cloudflare 앞단을 둔 공급자(Groq)는 Python-urllib UA를 1010으로 차단한다 → 정상 UA로 호출
+                   "User-Agent": "AI-Meeting-Room-Relay/" + VERSION}
         headers.update(up.get("headers") or {})
         req = urllib.request.Request(url, data=raw, headers=headers, method=method)
         try:

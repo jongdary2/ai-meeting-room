@@ -112,6 +112,24 @@ git push origin main:gh-pages
 
 스크린샷: `preview/10-실서비스-중계진단-7공급자-Zai정상.png` (진단 7곳) · `preview/11-실서비스-Zai-실응답-회의.png` (실제 Z.ai 회의 응답)
 
+## 서버 키 5종 등록 + Groq 403(UA) 수정 — 2026-12-15 04:4x KST
+
+금고(`sites: any`)의 키를 오라클 1호기 `/etc/ai-relay/relay.env`에 넣어, 브라우저에는 **중계 토큰 하나만** 있으면 5개 공급자가 돌아가는 상태로 맞췄습니다. 키 값은 채팅·로그·파일에 남기지 않고 SSH stdin으로만 전달했습니다(백업 `relay.env.bak-*`).
+
+| 공급자 | `/models` | 실호출 | 비고 |
+|---|---|---|---|
+| Z.ai (GLM) | 200 · 13개 | `glm-4.7-flash` 진단 정상(6.7~8.1초) | 무료 flash는 시각대 혼잡 429(`code 1305`) 잦음, `glm-5.x-flash`는 1113(유료 잔액 없음) |
+| Groq | 200 · 11개 | `openai/gpt-oss-120b` 200 "OK" · 회의 1.9초 | **UA 수정 필요**(아래) |
+| OpenRouter | 200 · 437개 | `meta/muse-ember-1.1:free`·`nvidia/nemotron-3.5-super-vl:free` 200 | `:free` 모델별 업스트림 429 혼잡 있음(키는 정상) |
+| NVIDIA NIM | 200 · 33개 | `nemotron-3.5-super-vl-120b-a12b` 200 "OK" | — |
+| Open AI Service Hub | 200 · 36개 | `qwen3-coder` 200 "OK" | — |
+
+- **Groq 403 원인**: Cloudflare가 `Python-urllib` User-Agent를 `1010 browser_signature_banned`로 차단합니다(`/models` 403). 서버에서 UA만 바꿔 재현 확인(curl 200 / Python-urllib 403) 후 `relay.py`가 업스트림에 `User-Agent: AI-Meeting-Room-Relay/<VERSION>`을 붙이도록 고쳤습니다.
+- 미등록 2곳: Gemini·LG K-EXAONE은 키가 없어 `/gemini`·`/exaone`이 503("키가 서버에 설정되지 않았습니다")으로 답합니다 — 금고에 유효한 키를 넣고 같은 방식으로 채우면 바로 붙습니다.
+- 회의 요약(`회의 요약` 카드)의 기본 참석자는 Gemini라, Gemini 서버 키가 없는 동안은 "키 없음"으로 실패합니다. 요약도 중계로 돌리려면 요약 참석자를 Groq·Z.ai 등 키가 있는 공급자로 바꾸세요(설정 → 회의 요약).
+
+스크린샷: `preview/14-실서비스-중계진단-5공급자-2026-12-15.png` (진단 7곳: 정상 4·혼잡 1·키 없음 2, CORS 차단 0) · `preview/15-실서비스-회의-7명-응답-2026-12-15.png` (실회의 7명 중 4명 성공)
+
 ## 참석자 모델 선택 — 드롭다운 개선 (2026-12-15 03:1x KST, 배포 페이지에서 실측)
 
 기존의 `<input list="dl-…">` + datalist 조합을 **`<select>` 드롭다운 한 줄**로 바꿨습니다.
