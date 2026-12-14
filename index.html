@@ -654,7 +654,14 @@ function renderPersonas(){
       }
       delete customOpen[p.id];
       p.model = sel.value; save();
-      updatePersonaSub(p);   // 다시 그리지 않아 스크롤·포커스가 튀지 않게 문구만 갱신
+      /* 목록에서 골랐으면 열려 있던 직접 입력칸은 닫고 값도 맞춘다(화면은 다시 그리지 않아 스크롤·포커스가 안 튐) */
+      const wrap = document.querySelector(`[data-cwrap="${p.id}"]`);
+      if(wrap){
+        wrap.style.display = "none";
+        const inner = wrap.querySelector("input");
+        if(inner) inner.value = p.model;
+      }
+      updatePersonaSub(p);
     };
   });
   document.querySelectorAll("input[data-custom]").forEach(inp=>{
