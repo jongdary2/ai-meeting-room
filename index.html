@@ -352,7 +352,9 @@ async function callModel(provider, model, system, user, opt={}){
       /* 429(무료 한도·혼잡)·5xx·Z.ai 프리플라이트 차단은 잠시 뒤 다시 보낸다. */
       const retryable = err.http === 429 || (err.http >= 500 && err.http < 600) || (provider === "zai" && wasTypeError);
       if(attempt < tries && retryable){ await sleep(provider === "zai" && wasTypeError ? 300 : (attempt === 1 ? 1500 : 4000)); continue; }
-      if(err.http === 429 && !/혼잡|한도/.test(err.message)) err.message += " · 무료 한도/혼잡 — 잠시 뒤 다시";
+      if(err.http === 429 && !/혼잡|한도/.test(err.message)) err.message += provider === "zai"
+        ? " · 무료 모델 혼잡/한도 — 잠시 뒤 다시(설정에서 glm-4.5-flash로 바꿔도 됩니다)"
+        : " · 무료 한도/혼잡 — 잠시 뒤 다시";
       throw err;
     }finally{ clearTimeout(timer); }
   }
