@@ -27,6 +27,9 @@ UPSTREAM = {
     "nvidia": {"base": "https://integrate.api.nvidia.com/v1", "key": os.environ.get("NVIDIA_API_KEY", "")},
     "hasa":   {"base": "https://open.hasa.re.kr/v1",          "key": os.environ.get("HASA_API_KEY", "")},
     "exaone": {"base": "https://api.exaone.ai/v1",            "key": os.environ.get("EXAONE_API_KEY", "")},
+    # zai는 서버 키가 없어도 된다. 브라우저가 X-Provider-Key 로 자기 키를 실어 보내면 그 키로 대신 부른다
+    # (Z.ai는 프리플라이트 CORS를 간헐적으로 빠뜨려 브라우저 직결이 자주 막힌다).
+    "zai":    {"base": "https://api.z.ai/api/paas/v4",        "key": os.environ.get("ZAI_API_KEY", ""), "passthrough": True},
 }
 RELAY_TOKEN = os.environ.get("RELAY_TOKEN", "")
 ALLOW_ORIGIN = os.environ.get("ALLOW_ORIGIN", "*")
@@ -43,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
     def cors(self):
         self.send_header("Access-Control-Allow-Origin", ALLOW_ORIGIN)
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "authorization,content-type")
+        self.send_header("Access-Control-Allow-Headers", "authorization,content-type,x-provider-key")
         self.send_header("Access-Control-Max-Age", "3600")
         self.send_header("Vary", "Origin")
 
@@ -86,10 +89,14 @@ class Handler(BaseHTTPRequestHandler):
         prov = parts[0]
         rest = "/".join(parts[1:]) or "models"
         up = UPSTREAM[prov]
-        if not up["key"]:
+        # 패스스루: 브라우저가 X-Provider-Key 를 보냈으면 그 키를 쓴다(키는 서버에 저장되지 않는다).
+        upstream_key = up["key"]
+        if up.get("passthrough"):
+            upstream_key = (self.headers.get("X-Provider-Key") or "").strip() or up["key"]
+        if not upstream_key:
             return self.reply(503, {"error": {"message": prov + " 키가 서버에 설정되지 않았습니다"}})
         url = up["base"].rstrip("/") + "/" + rest
-        headers = {"Authorization": "Bearer " + up["key"], "Content-Type": "application/json", "Accept": "application/json"}
+        headers = {"Authorization": "Bearer " + upstream_key, "Content-Type": "application/json", "Accept": "application/json"}
         req = urllib.request.Request(url, data=raw, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:

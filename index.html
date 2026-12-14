@@ -209,7 +209,7 @@ const PROVIDERS = {
   groq:       { label:"Groq",           base:"https://api.groq.com/openai/v1",                        direct:true,  home:"console.groq.com",   note:"무료: 분당 10회·일 100회(모델별)" },
   openrouter: { label:"OpenRouter",     base:"https://openrouter.ai/api/v1",                          direct:true,  home:"openrouter.ai",      note:"무료 모델은 :free 표기, 일 50회" },
   zai:        { label:"Z.ai (GLM)",     base:"https://api.z.ai/api/paas/v4",                          direct:true,  home:"z.ai",               note:"무료: glm-4.7-flash · glm-4.5-flash · glm-4.6v-flash (다른 GLM은 유료)",
-                free:["glm-4.7-flash","glm-4.5-flash","glm-4.6v-flash"], defaultModel:"glm-4.7-flash" },
+                free:["glm-4.7-flash","glm-4.5-flash","glm-4.6v-flash"], defaultModel:"glm-4.7-flash", flaky:true },
   nvidia:     { label:"NVIDIA NIM",     base:"https://integrate.api.nvidia.com/v1",                   direct:false, home:"build.nvidia.com",   note:"브라우저 차단 → 중계 필요" },
   hasa:       { label:"Open AI Service Hub", base:"https://open.hasa.re.kr/v1",                       direct:false, home:"open.hasa.re.kr",    note:"브라우저 차단 → 중계 필요" },
   exaone:     { label:"LG K-EXAONE",    base:"https://api.exaone.ai/v1",                              direct:false, home:"docs.exaone.ai",     note:"브라우저 차단 → 중계 필요" }
@@ -489,7 +489,7 @@ function paidRisk(provider, model){
 function renderProviders(){
   document.getElementById("provList").innerHTML = Object.entries(PROVIDERS).map(([k,p])=>{
     const st = S.providers[k];
-    const badge = p.direct ? `<span class="chip ok">브라우저 직결 O</span>` : `<span class="chip bad">중계 필요</span>`;
+    const badge = p.direct ? `<span class="chip ${p.flaky?"warn":"ok"}">${p.flaky?"직결 · 간헐 차단":"브라우저 직결 O"}</span>` : `<span class="chip bad">중계 필요</span>`;
     const dl = [...new Set([...(p.free||[]), ...((st.models)||[])])];
     return `<div class="card" style="background:#0b1017">
       <div class="row" style="justify-content:space-between"><strong style="font-size:13.5px">${esc(p.label)}</strong>${badge}</div>
@@ -563,10 +563,10 @@ async function runDiag(){
   const out = document.getElementById("diagOut");
   const perProvider = new Map();
   S.personas.filter(p=>p.on).forEach(p=>{ if(!perProvider.has(p.provider)) perProvider.set(p.provider, p); });
-  /* 키를 넣었거나 중계가 켜진 공급자는 참석자를 꺼 두어도 진단 목록에 넣는다. */
+  /* 키를 넣은 직결 공급자는 참석자를 꺼 두어도 진단 목록에 넣는다(중계 공급자는 켜 둔 것만). */
   S.personas.forEach(p=>{
     const pr = PROVIDERS[p.provider];
-    const ready = pr.direct ? !!(S.providers[p.provider].key) : !!(S.relay.url);
+    const ready = pr.direct && !!(S.providers[p.provider].key);
     if(ready && !perProvider.has(p.provider)) perProvider.set(p.provider, p);
   });
   if(!perProvider.size){ out.innerHTML = `<p class="hint">켜 둔 참석자가 없습니다.</p>`; return; }

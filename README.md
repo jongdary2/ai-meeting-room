@@ -125,10 +125,40 @@ git push origin main:gh-pages
 | CORS | `POST`/`GET`은 `ACAO: <origin>` 반사 · 다만 **프리플라이트(OPTIONS)는 33회 중 10회만 헤더를 붙여줌** → 앱이 자동 재시도(최대 6회) |
 | 실측 | `GET /models` → **200**, `POST /chat/completions` + `glm-4.7-flash` → **200 정상 응답**(3회 중 1회, 나머지 2회는 아래 429) |
 | 프리플라이트 | `OPTIONS`가 200이면서 CORS 헤더를 빠뜨리는 일이 잦다(2/3). 그때 브라우저는 요청을 보내기 전에 막히므로 **Z.ai만 최대 6회 즉시 재시도**한다. 6회면 약 91%. |
+| 현재 상태(2026-12-15 02:50) | 실서비스 Chrome에서 직결 호출이 반복 차단됨(재시도 12회 모두 `전송 0바이트·status 0` = 프리플라이트 거부). 서버(curl)에서는 같은 요청이 200으로 정상 응답. → 직결은 **키는 맞지만 브라우저에서 신뢰할 수 없음** |
+| 무료 모델 혼잡 | `code 1305 · temporarily overloaded`(HTTP 429)가 시간대에 따라 연속으로 난다(같은 시각 6연속 429 실측). 앱은 1.5s·4s 재시도 후 실패 카드에 이유 표시 |
+| 대안(택1) | ① 같은 모델을 **OpenRouter `z-ai/glm-5.3:free`**로(이미 p05, 중계 0대) ② **중계 패스스루** — `relay/relay.py`에 `zai` 패스스루를 넣어 두었다(로컬 검증 완료, **아직 서버 미배포**) |
 | 429 | `{"code":"1305","message":"The service may be temporarily overloaded…"}` — 무료 Flash 혼잡. 앱이 자동 재시도하지만 계속 뜨면 잠시 뒤 다시 |
 | 모델 목록 주의 | `/models` 응답에 `glm-4.7-flash`가 **없습니다**(최신 유료 계열만 나옴). 그래서 앱이 무료 3종을 datalist 맨 앞에 직접 넣습니다. |
 
 키는 `설정 → 1. 열쇠` 의 `Z.ai (GLM)` 칸에 넣습니다. 입력 즉시 그 브라우저(localStorage)에만 저장되고 코드·저장소에는 들어가지 않습니다.
+
+## Z.ai를 중계로 돌리는 길 (준비만 됨 · 서버 미배포)
+
+Z.ai 직결이 브라우저에서 계속 막힐 때의 해결책이다. `relay/relay.py`에 **패스스루 모드**를 넣어 두었다:
+브라우저가 `X-Provider-Key` 헤더로 자기 Z.ai 키를 실어 보내면, 중계가 그 키로 Z.ai를 대신 부른다.
+키는 서버 파일·환경변수에 **저장되지 않고** 그 요청 한 번에만 쓰인다(서버 키가 있으면 그것을 우선).
+
+로컬 검증(2026-12-15 02:55, `tmp/aimr/test_relay.py`):
+
+| 항목 | 결과 |
+|---|---|
+| `OPTIONS /zai/chat/completions` | 204 · `ACAO` · `Allow-Headers: authorization,content-type,x-provider-key` |
+| 토큰 없이 호출 | 401 `relay token 필요` |
+| 토큰만 있고 `X-Provider-Key` 없음 | 503 `zai 키가 서버에 설정되지 않았습니다` |
+| 토큰 + `X-Provider-Key`(실키) | Z.ai까지 도달 → `429 code 1305`(혼잡) 또는 `200` |
+| 기존 `/nvidia` 경로 | 그대로 503(서버 키 없음) — 기존 동작 보존 |
+
+### 배포하려면 (사람 손이 필요 · 아직 실행 안 함)
+
+1. 오라클 1호기(`168.107.24.17`)의 `~/ai-relay/relay.py`를 이 파일로 교체(백업 먼저).
+   - SSH 키: `downloads/ssh-key-2026-11-01.key` (워크스페이스 셸에는 `ssh` 바이너리가 없고 `paramiko`로 붙는다)
+2. `sudo systemctl restart ai-relay` → `sudo systemctl status ai-relay`
+3. 페이지 쪽: Z.ai를 중계 경유로 보내는 스위치(설정 사항 + `X-Provider-Key` 전송)를 추가해야 한다 — **지금은 직결만 한다**.
+4. `설정 → 중계 토큰`에 `AI_RELAY_TOKEN`(금고)을 넣어야 중계가 열린다.
+
+> 정리: 키 문제가 아니라 **Z.ai 엣지(WAF)의 프리플라이트 처리 + 무료 모델 혼잡(429)** 문제다.
+> 둘 다 이 앱 안에서 고칠 수 없고, 서버 중계 또는 OpenRouter 무료 GLM이 현실적인 우회로다.
 
 ## 중계가 필요한 3곳 — 이미 켜 둠 (오라클 1호기)
 
