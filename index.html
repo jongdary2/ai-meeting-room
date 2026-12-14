@@ -616,10 +616,14 @@ async function runDiag(){
   for(const prov of list){
     const cell = out.querySelector(`[data-d="${prov}"]`);
     cell.textContent = "확인 중…";
-    const ep = endpointFor(prov);
+    /* 키가 없어도 중계기까지는 찔러 본다: 중계기가 503을 돌려주면 "도달했고 키만 없다"가 확인된다(업스트림에 가짜 키를 보내지 않음). */
+    let ep = endpointFor(prov);
+    if(!ep && S.relay.url && S.relay.token){
+      ep = { base: S.relay.url.replace(/\/+$/,"") + "/" + prov, auth: S.relay.token, relayed:true, providerKey:null };
+    }
     const mode = ep ? (ep.relayed ? (ep.providerKey ? "중계·개인키" : "중계·서버키") : "직결") : "";
     if(!ep){
-      cell.innerHTML = `<span class="chip warn">미설정</span> 중계 토큰도 개인 키도 없습니다`;
+      cell.innerHTML = `<span class="chip warn">미설정</span> 중계 주소·토큰이 없습니다`;
       continue;
     }
     try{
@@ -629,7 +633,7 @@ async function runDiag(){
       const msg = esc(String(e.message || "")).slice(0,90);
       if(e instanceof TypeError) cell.innerHTML = `<span class="chip bad">차단</span> 중계기 미도달(주소·네트워크) · ${mode}`;
       else if(e.http === 429) cell.innerHTML = `<span class="chip warn">도달 · 혼잡 429</span> ${msg} · ${mode}`;
-      else if(e.http === 503) cell.innerHTML = `<span class="chip warn">도달 · 서버 키 없음</span> ${mode}`;
+      else if(e.http === 503) cell.innerHTML = `<span class="chip warn">도달 · 키 없음</span> 중계기는 답함(503) · 개인 키를 넣으면 호출 · ${mode}`;
       else if(e.http === 401 || e.http === 403) cell.innerHTML = `<span class="chip warn">도달 · 키/토큰 문제(HTTP ${e.http})</span> ${msg} · ${mode}`;
       else if(e.http) cell.innerHTML = `<span class="chip warn">도달 · HTTP ${e.http}</span> ${msg} · ${mode}`;
       else cell.innerHTML = `<span class="chip bad">실패</span> ${msg} · ${mode}`;
